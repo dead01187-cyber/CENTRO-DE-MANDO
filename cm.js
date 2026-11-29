@@ -13,6 +13,8 @@
 // EL SMS: uno solo por lead: "Hi! click on the link for your home value" + el enlace del reporte (CEMI_CORE.armarSms).
 //   Lofty propone otro texto más largo ("Hi Joe, Take a look at this comparative market analysis…", 2 SMS): Cemi lo
 //   cambia por el corto conservando el enlace. Si en la ventana no hay enlace del CMA, ese lead se omite. Sin SMS de presentación.
+// BUILD CMA: al dar Send CMA, Lofty arma el reporte en 3 pasos con una palomita cada uno. Regla del jefe: esperar las
+//   3 palomitas antes de seguir; si no se completan, ese lead se omite (error al crear el CMA).
 // CAMINO EN LOFTY: ficha → Properties → ⋯ de la casa → Send CMA → Create CMA Report (Subject → Search → Estimate con
 //   todos los costos en 0 → Presentation) → "The CMA for … has been published" → globito de texto → ventana
 //   COMPARATIVE MARKET ANALYSIS (From / To / mensaje) → Send.
@@ -131,6 +133,21 @@ function sondaFicha(calle) {
   const pinta = (e) => `<${e.tagName.toLowerCase()} class="${clase(e)}"> ${txt(e).slice(0, 60)}`;
   const clic = (e) => { e.scrollIntoView({ block: "center" }); for (const t of ["mouseenter", "mouseover", "mousedown", "mouseup"]) e.dispatchEvent(new MouseEvent(t, { bubbles: true })); e.click(); };
   return (async () => {
+    // "Build CMA": Lofty arma el CMA en 3 pasos y pone una palomita en cada uno. Hay que esperar las 3 antes de seguir.
+    // Aquí solo se OBSERVA cada segundo qué texto y cuántas palomitas hay, para aprender cómo se ve en pantalla.
+    const construccion = async (seg) => {
+      const hist = []; let ultimo = "";
+      for (let k = 0; k < seg; k++) {
+        const cajas = [...document.querySelectorAll("*")].filter(visible).filter((e) => /build(ing)? (the |your )?cma|generating|building/i.test(txt(e)) && txt(e).length < 400).sort((a, b) => txt(a).length - txt(b).length);
+        const c = cajas.find((e) => e.querySelectorAll("*").length > 3) || cajas[0];
+        const marcas = c ? [...c.querySelectorAll("[class*=finish], [class*=success], [class*=check], [class*=done], [class*=complete], [class*=loading], [class*=progress], [class*=spin]")].filter(visible).map((e) => clase(e)) : [];
+        const foto = c ? `${txt(c).slice(0, 200)} || ${marcas.join(" , ")}` : "";
+        if (foto !== ultimo) { hist.push({ s: k, texto: c ? txt(c).slice(0, 200) : "(sin letrero de Build CMA)", marcas, html: c && hist.length < 3 ? c.outerHTML.replace(/\s+/g, " ").replace(/ data-v-[a-z0-9]+(="")?/g, "").slice(0, 1500) : undefined }); ultimo = foto; }
+        if (document.documentElement.dataset.cemiAbre && k > 3 && !c) break; // ya pidió abrir el CMA y el letrero se fue
+        await espera(1000);
+      }
+      return hist;
+    };
     const out = { fase: "ficha", url: location.href.slice(0, 140), pasos: [] };
     for (let i = 0; i < 60 && txt(document.body).length < 200; i++) await espera(500);
     await espera(2500);
@@ -173,7 +190,7 @@ function sondaFicha(calle) {
     const buena = ops.filter((e) => /^send cma$/i.test(txt(e)));
     if (buena.length !== 1) return { ...out, nota: ops.some((e) => /cloud/i.test(txt(e))) ? "en el menú no está “Send CMA” (solo Cloud CMA u otras): no di clic" : "no encontré la opción “Send CMA”: no di clic" };
     clic(buena[0].closest("li, [class*=select-item]") || buena[0]); out.pasos.push("clic en la opción “Send CMA”");
-    await espera(5000);
+    out.buildCma = await construccion(40);
     out.despues = { url: location.href.slice(0, 160), dice: /create cma report/i.test(txt(document.body)) ? "ya dice Create CMA Report en esta pestaña" : "", menuSigueAbierto: [...document.querySelectorAll(".lead-property-action-dropdown-box")].some(visible),
       abre: document.documentElement.dataset.cemiAbre || "" };
     return out;
@@ -207,11 +224,19 @@ function sondaAsistente() {
     const esAsistente = () => /create cma report|has been published/i.test(txt(document.body));
     for (let i = 0; i < 60 && !esAsistente(); i++) await espera(500);
     if (!esAsistente()) return { fase: "asistente", pantallas: [{ noEsElAsistente: true, url: location.href.slice(0, 160), titulo: document.title, texto: txt(document.body).slice(0, 300) }] };
-    await espera(5000);
+    const visto = [];
+    for (let k = 0, ult = ""; k < 30; k++) { // ¿sigue armándose el CMA en esta pestaña? (letrero Build CMA / palomitas)
+      const cajas = [...document.querySelectorAll("*")].filter(visible).filter((e) => /build(ing)? (the |your )?cma|generating|building/i.test(txt(e)) && txt(e).length < 400).sort((a, b) => txt(a).length - txt(b).length);
+      const c = cajas[0], marcas = c ? [...c.querySelectorAll("[class*=finish], [class*=success], [class*=check], [class*=done], [class*=complete], [class*=loading], [class*=progress], [class*=spin]")].filter(visible).map((e) => clase(e)) : [];
+      const fo = c ? `${txt(c).slice(0, 200)} || ${marcas.join(" , ")}` : "";
+      if (fo !== ult) { visto.push({ s: k, texto: c ? txt(c).slice(0, 200) : "(sin letrero de Build CMA)", marcas }); ult = fo; }
+      if (!c && k >= 5) break;
+      await espera(1000);
+    }
     const fueraDelMenu = (e) => !e.closest(".search-modal-backdrop, [class*=inbox-panel], [class*=quickbar], [class*=referral-card]") && !/nav-section-title|banner-cta|ask-lofty|collapse-btn|sm-kbd/.test(clase(e));
     const pantallas = [];
     for (let n = 0; n < 6; n++) {
-      const f = foto(); pantallas.push(f);
+      const f = foto(); pantallas.push(f); if (!n) f.buildCma = visto;
       const b = [...document.querySelectorAll("button, [role=button], a, [class*=btn]")].filter(visible).filter(fueraDelMenu).filter((e) => txt(e) && txt(e).length < 40);
       const peligro = b.filter((e) => /send|text|sms|email|share|publish/i.test(txt(e)));
       const sig = b.find((e) => /^(next|next step|continue|save (&|and) next|save & continue)$/i.test(txt(e)) && !e.disabled);
