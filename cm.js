@@ -204,6 +204,29 @@ function vigilaAbrir() {
     try { const l = JSON.parse(document.documentElement.dataset.cemiAbre || "[]"); l.push({ url: String(u || ""), bloqueada: !w, err }); document.documentElement.dataset.cemiAbre = JSON.stringify(l); } catch (e) {}
     return w; };
 }
+// Vigía de las palomitas del "Build CMA". Se pone en la pestaña del CMA EN CUANTO abre y anota, varias veces por segundo,
+// cuántas palomitas hay a la vista y junto a qué texto. Guarda lo visto en la propia página (dataset.cemiBuild).
+function vigilaBuild() {
+  if (window.__cemiBuild) return; window.__cemiBuild = true;
+  const visible = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== "hidden" && getComputedStyle(e).opacity !== "0"; };
+  const txt = (e) => (e.innerText || e.textContent || "").replace(/\s+/g, " ").trim();
+  const clase = (e) => String(e.className && e.className.baseVal !== undefined ? e.className.baseVal : e.className || "");
+  const RE = /finish|success|check|done|complete|tick|icon-right|icon-ok/i, FUERA = ".search-modal-backdrop, [class*=inbox-panel], [class*=quickbar], [class*=referral], [class*=nav-section], [class*=sidebar]";
+  const est = { max: 0, t0: Date.now(), vistas: [] }; let ult = "";
+  const mirar = () => {
+    if (!document.body) return;
+    const pal = [...document.querySelectorAll("i, span, svg, div, img")].filter((e) => RE.test(clase(e)) && !e.closest(FUERA) && visible(e)).filter((e) => { const r = e.getBoundingClientRect(); return r.width <= 48 && r.height <= 48; });
+    const filas = pal.map((e) => { let p = e.parentElement; for (let k = 0; k < 3 && p && !txt(p); k++) p = p.parentElement; return `${clase(e).slice(0, 50)} → ${p ? txt(p).slice(0, 60) : ""}`; });
+    const carga = [...document.querySelectorAll("[class*=loading], [class*=spin], [class*=progress]")].filter((e) => !e.closest(FUERA) && visible(e)).map((e) => clase(e).slice(0, 40)).slice(0, 4);
+    const letrero = [...document.querySelectorAll("*")].filter((e) => /build(ing)?\b.{0,12}cma/i.test(txt(e)) && txt(e).length < 300 && visible(e)).sort((a, b) => txt(a).length - txt(b).length)[0];
+    const foto = JSON.stringify([filas, carga, letrero ? txt(letrero).slice(0, 160) : ""]);
+    est.max = Math.max(est.max, pal.length);
+    if (foto !== ult && est.vistas.length < 14) { est.vistas.push({ s: Math.round((Date.now() - est.t0) / 100) / 10, palomitas: filas, cargando: carga, letrero: letrero ? txt(letrero).slice(0, 160) : "", html: letrero && est.vistas.filter((v) => v.html).length < 2 ? letrero.outerHTML.replace(/\s+/g, " ").replace(/ data-v-[a-z0-9]+(="")?/g, "").slice(0, 1400) : undefined }); ult = foto; }
+    est.ahora = pal.length; est.publicado = /has been published/i.test(txt(document.body));
+    try { document.documentElement.dataset.cemiBuild = JSON.stringify(est); } catch (e) {}
+  };
+  mirar(); setInterval(mirar, 300);
+}
 // Fase 2 (en el asistente "Create CMA Report"): anota la pantalla y avanza SOLO con "Next". Nunca da clic en enviar.
 function sondaAsistente() {
   const espera = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -224,15 +247,12 @@ function sondaAsistente() {
     const esAsistente = () => /create cma report|has been published/i.test(txt(document.body));
     for (let i = 0; i < 60 && !esAsistente(); i++) await espera(500);
     if (!esAsistente()) return { fase: "asistente", pantallas: [{ noEsElAsistente: true, url: location.href.slice(0, 160), titulo: document.title, texto: txt(document.body).slice(0, 300) }] };
-    const visto = [];
-    for (let k = 0, ult = ""; k < 30; k++) { // ¿sigue armándose el CMA en esta pestaña? (letrero Build CMA / palomitas)
-      const cajas = [...document.querySelectorAll("*")].filter(visible).filter((e) => /build(ing)? (the |your )?cma|generating|building/i.test(txt(e)) && txt(e).length < 400).sort((a, b) => txt(a).length - txt(b).length);
-      const c = cajas[0], marcas = c ? [...c.querySelectorAll("[class*=finish], [class*=success], [class*=check], [class*=done], [class*=complete], [class*=loading], [class*=progress], [class*=spin]")].filter(visible).map((e) => clase(e)) : [];
-      const fo = c ? `${txt(c).slice(0, 200)} || ${marcas.join(" , ")}` : "";
-      if (fo !== ult) { visto.push({ s: k, texto: c ? txt(c).slice(0, 200) : "(sin letrero de Build CMA)", marcas }); ult = fo; }
-      if (!c && k >= 5) break;
-      await espera(1000);
-    }
+    // REGLA DEL JEFE: esperar las 3 palomitas del Build CMA antes de tocar nada. Se espera hasta 2 minutos.
+    const build = () => { try { return JSON.parse(document.documentElement.dataset.cemiBuild || "{}"); } catch (e) { return {}; } };
+    for (let k = 0; k < 240 && !((build().max || 0) >= 3); k++) await espera(500);
+    await espera(2500); // un respiro después de la tercera
+    const visto = build();
+    if (!((visto.max || 0) >= 3)) return { fase: "asistente", pantallas: [{ url: location.href.slice(0, 160), buildCma: visto, alto: "en 2 minutos NO vi las 3 palomitas del Build CMA: no seguí (no abrí el SMS ni toqué nada)", texto: txt(document.body).slice(0, 400) }] };
     const fueraDelMenu = (e) => !e.closest(".search-modal-backdrop, [class*=inbox-panel], [class*=quickbar], [class*=referral-card]") && !/nav-section-title|banner-cta|ask-lofty|collapse-btn|sm-kbd/.test(clase(e));
     const pantallas = [];
     for (let n = 0; n < 6; n++) {
@@ -330,8 +350,11 @@ async function probar() {
       let pedidas = []; try { pedidas = JSON.parse((ficha.despues || {}).abre || "[]"); } catch (e) {}
       const bloqueada = pedidas.find((x) => x.bloqueada && x.url);
       diag.pestanas = { nueva: nueva ? (nueva.url || nueva.pendingUrl || "(sin dirección todavía)").slice(0, 160) : "", pedidasPorLofty: pedidas };
-      if (!nueva && bloqueada) { nueva = await chrome.tabs.create({ url: new URL(bloqueada.url, "https://crm.lofty.com/").href, windowId: t.windowId, active: true }); diag.pestanas.abiertaPorCemi = true; await sleep(4000); }
+      if (!nueva && bloqueada) { nueva = await chrome.tabs.create({ url: new URL(bloqueada.url, "https://crm.lofty.com/").href, windowId: t.windowId, active: true }); diag.pestanas.abiertaPorCemi = true; }
       const tid = nueva ? nueva.id : t.id; diag.asistenteEnPestanaNueva = !!nueva;
+      for (let k = 0; k < 12; k++) { // el vigía de palomitas entra lo antes posible (se reintenta mientras la página arranca)
+        try { await chrome.scripting.executeScript({ target: { tabId: tid }, func: vigilaBuild, injectImmediately: true }); break; } catch (e) { await sleep(400); }
+      }
       if (nueva) await chrome.tabs.update(tid, { active: true }).catch(() => {});
       for (let v = 0; v < 4; v++) { // si la página se recarga entre pasos, se vuelve a mirar desde donde quedó
         try { const [r2] = await chrome.scripting.executeScript({ target: { tabId: tid }, func: sondaAsistente }); if (r2 && r2.result) { diag.asistente.push(...r2.result.pantallas); break; } }
@@ -340,7 +363,8 @@ async function probar() {
       // Paso Estimate (costos en 0): se entra por dirección. Se prueba step3 y, si no es, step4 y step2.
       const cmaUrl = (await chrome.tabs.get(tid).catch(() => ({}))).url || "", m = cmaUrl.match(/^(.*\/cma\/guide\/)step\d+(\?id=[^&#]+)/);
       diag.estimate = [];
-      if (m) for (const n of [3, 4, 2]) {
+      const sinPalomitas = diag.asistente.some((x) => x && /NO vi las 3 palomitas/.test(x.alto || ""));
+      if (m && !sinPalomitas) for (const n of [3, 4, 2]) {
         await chrome.tabs.update(tid, { url: `${m[1]}step${n}${m[2]}` }); await sleep(4000);
         try { const [r3] = await chrome.scripting.executeScript({ target: { tabId: tid }, func: sondaEstimate }); const e = (r3 && r3.result) || {}; diag.estimate.push({ paso: n, ...e }); if (e.esEstimate) break; }
         catch (e) { diag.estimate.push({ paso: n, error: e.message }); }
