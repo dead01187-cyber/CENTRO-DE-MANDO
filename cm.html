@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="es" data-mod="cm">
+<head>
+<meta charset="utf-8">
+<title>Cemi · CMA mensual</title>
+<style>
+  :root { --c: #7c3aed; --bg: #f8fafc; --b: #e2e8f0; --t: #0f172a; --m: #64748b; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 13px/1.4 -apple-system, system-ui, sans-serif; color: var(--t); background: var(--bg); }
+  main { padding: 12px 14px; display: grid; gap: 10px; }
+  .card { background: #fff; border: 1px solid var(--b); border-radius: 8px; padding: 8px 10px; }
+  label.f { display: flex; flex-direction: column; gap: 3px; font-size: 12px; font-weight: 600; }
+  input[type=text], input[type=password], input[type=number], select, textarea { width: 100%; padding: 7px 9px; border: 1px solid var(--b); border-radius: 8px; font: inherit; font-weight: 400; background: #fff; }
+  textarea { min-height: 90px; resize: vertical; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  label.chk { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+  button { border: 1px solid var(--b); background: #fff; border-radius: 8px; padding: 7px 10px; font-size: 13px; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  button.primary { background: var(--c); border-color: var(--c); color: #fff; font-weight: 600; flex: 1; }
+  button.stop { background: #fee2e2; border-color: #fecaca; color: #b91c1c; }
+  .mini { padding: 3px 7px; font-size: 12px; white-space: nowrap; }
+  #status { color: var(--m); min-height: 34px; }
+  .nums { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; text-align: center; }
+  .nums .card { padding: 6px 4px; } .nums small { display: block; color: var(--m); font-size: 10.5px; }
+  .count { font-size: 20px; font-weight: 700; color: var(--c); }
+  ul { list-style: none; margin: 0; padding: 0; background: #fff; border: 1px solid var(--b); border-radius: 8px; max-height: 42vh; overflow: auto; }
+  li { padding: 7px 10px; border-bottom: 1px solid var(--b); display: flex; gap: 8px; align-items: flex-start; }
+  li:last-child { border-bottom: 0; } li .addr { flex: 1; min-width: 0; } li small { color: var(--m); display: block; }
+  .sms { font-size: 11.5px; color: #334155; background: #f1f5f9; border-radius: 8px; padding: 6px 9px; margin-top: 4px; white-space: pre-wrap; }
+  .sms b { color: #0f172a !important; display: block; margin-bottom: 3px; }
+  .vistas button.on { background: var(--c); border-color: var(--c); color: #fff; font-weight: 600; }
+  .tag { font-size: 10px; font-weight: 700; border-radius: 6px; padding: 1px 6px; white-space: nowrap; }
+  .tag.ok { background: #14532d !important; color: #bbf7d0 !important; } .tag.bad { background: #7f1d1d !important; color: #fecaca !important; } .tag.wait { background: #713f12 !important; color: #fef08a !important; }
+  .empty { padding: 14px; color: var(--m); text-align: center; display: block; }
+  .hint { color: var(--m); font-size: 11px; }
+  details summary { cursor: pointer; font-weight: 600; font-size: 12px; }
+  #confirma { border: 2px solid var(--c); background: #ecfdf5; }
+  #confirma[hidden] { display: none; }
+  #largo.mal { color: #b91c1c; font-weight: 600; }
+  pre#diag { white-space: pre-wrap; font-size: 11px; max-height: 260px; overflow: auto; background: #0f172a; color: #e2e8f0; border-radius: 8px; padding: 8px; margin: 6px 0 0; }
+  #candado { border: 2px solid #f59e0b; }
+</style>
+<link rel="stylesheet" href="tema.css">
+</head>
+<body>
+<main>
+  <div class="card hint">Cemi le manda el <b>CMA</b> (valor de su casa) por SMS a <b>todos los leads de una etapa</b>, <b>una vez cada mes</b>, usando el botón <b>Send CMA</b> de Lofty. Va del Last Touch más antiguo al más reciente y <b>no se detiene ni pregunta entre tandas</b>. Si un lead da problema lo anota, lo salta y sigue; nunca manda dos veces.</div>
+  <div class="card" id="candado"><b>Falta la prueba de 1 lead.</b> <span class="hint">Cemi todavía no conoce los botones exactos de “Send CMA” en tu Lofty. Dale <b>Probar con 1 lead</b>: abre la ficha, da clic en Send CMA, <b>no manda nada</b> y te enseña lo que vio. Con eso se termina el último paso. Mientras tanto, “Empezar” queda bloqueado.</span></div>
+  <details class="card" id="ajustes" open>
+    <summary>Ajustes de Cemi</summary>
+    <div class="grid" style="margin-top:8px">
+      <label class="f">Etapa del pipeline<input type="text" id="etapa" value="Warm"></label>
+      <label class="f">Cuenta de Lofty<select id="cuenta"><option value="txKey">La de Texi (principal)</option><option value="t2Key">La de Texi 2</option></select></label>
+      <label class="f">Cada cuántos días le toca a un lead<input type="number" id="dias" min="7" max="120" value="30"></label>
+      <label class="chk"><input type="checkbox" id="auto"> <span>Seguir solo: cada día retoma la lista y les manda a los que ya cumplieron el mes</span></label>
+    </div>
+    <div class="hint" id="cuentaTxt" style="margin-top:6px"></div>
+  </details>
+  <div class="row"><button id="buscar" class="primary" style="flex:1">Armar la lista</button><button id="probar" class="mini">Probar con 1 lead (no manda)</button></div>
+  <div class="row"><button id="run" class="primary" style="flex:1" disabled>Empezar y no parar hasta terminar</button><button id="stop" class="mini">Parar</button></div>
+  <div class="card" id="status">Listo.</div>
+  <div class="nums">
+    <div class="card"><div class="count" id="nFaltan">0</div><small>faltan</small></div>
+    <div class="card"><div class="count" id="nEnv">0</div><small>CMA enviados</small></div>
+    <div class="card"><div class="count" id="nOmi">0</div><small>omitidos</small></div>
+    <div class="card"><div class="count" id="nInc">0</div><small>inciertos</small></div>
+  </div>
+  <div class="card" id="diagCaja" hidden><b>Lo que vio Cemi en la prueba</b> <button id="copiar" class="mini">Copiar</button><pre id="diag"></pre></div>
+  <div class="row vistas"><button data-v="faltan" class="mini">Faltan</button><button data-v="enviado" class="mini">Enviados</button><button data-v="omitido" class="mini">Omitidos</button><button data-v="incierto" class="mini">Inciertos</button></div>
+  <ul id="lista"></ul>
+  <div class="hint" id="avance"></div>
+</main>
+<script src="log.js"></script><script src="comun.js"></script><script src="registro.js"></script><script src="robot.js"></script><script src="trabajador.js"></script><script src="puente-cliente.js"></script><script src="politica-sms.js"></script><script src="cerebro-core.js"></script><script src="cerebro.js"></script>
+<script src="cemi-core.js"></script><script src="cm.js"></script>
+</body>
+</html>

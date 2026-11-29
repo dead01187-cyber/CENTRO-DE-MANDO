@@ -68,6 +68,7 @@
   ROBOTS.t2 = { ...ROBOTS.tx, nombre: "Texi 2", rol: "Manda SMS a leads Seller desde otra cuenta de Lofty", color: "#10b981", claro: "#a7f3d0", oscuro: "#064e3b" };
   ROBOTS.ml = { ...ROBOTS.tx, nombre: "Maili", rol: "Manda correos desde Lofty a los leads que escojas", color: "#e11d48", claro: "#fecdd3", oscuro: "#881337" };
   ROBOTS.rm = { ...ROBOTS.tx, nombre: "Remi", rol: "Revisa quién respondió o abrió los correos de Maili", color: "#be185d", claro: "#fbcfe8", oscuro: "#831843" };
+  ROBOTS.cm = { ...ROBOTS.tx, nombre: "Cemi", rol: "Manda el CMA a los leads Warm una vez al mes", color: "#7c3aed", claro: "#ddd6fe", oscuro: "#4c1d95" };
   ROBOTS.cb = { ...ROBOTS.tx, nombre: "Compri", rol: "Manda SMS a los leads Buyer que escojas", color: "#0ea5e9", claro: "#bae6fd", oscuro: "#0c4a6e" };
   ROBOTS.rs = { nombre: "Resi", rol: "Lee las respuestas a los SMS y da seguimiento", color: "#0d9488", claro: "#99f6e4", oscuro: "#134e4a",
     mapa: ["...A....A.....", "...X....X.....", "..XXXXXXXXXX..", "..XLLLLLLLLX..", "..XLWDLLWDLX..", "..XLDDLLDDLX..",
@@ -137,7 +138,7 @@
     "mail-open": '<path d="M21.2 8.4c.5.38.8.97.8 1.6v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V10a2 2 0 0 1 .8-1.6l8-6a2 2 0 0 1 2.4 0l8 6Z"/><path d="m22 10-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 10"/>',
     "compass": '<circle cx="12" cy="12" r="10"/><path d="m16.24 7.76-1.804 5.411a2 2 0 0 1-1.265 1.265L7.76 16.24l1.804-5.411a2 2 0 0 1 1.265-1.265z"/>',
   };
-  const ICONO = {"sv":"sparkles", "pw":"map-pin", "ch":"list-checks", "ch3":"list-checks", "bv":"search", "bv2":"search", "bv3":"search", "ow":"user-round", "ow2":"user-round", "ow3":"user-round", "lf":"cloud-upload", "ac":"refresh-cw", "zb":"mail", "rd":"file-pen", "ti":"send", "wb":"scan-search", "wb3":"scan-search", "cp":"folder", "pr":"landmark", "hr":"house", "tx":"message-square", "rs":"message-square-reply", "al":"phone", "li":"eraser", "ra":"radar", "te":"thermometer", "va":"badge-check", "pu":"gauge", "cu":"shield-check", "qa":"activity", "an":"chart-column", "gm":"mail", "tm":"users", "crm":"database", "tb":"layout-dashboard", "cb":"key-round", "t2":"message-square", "ry":"zap", "rc":"message-square-reply", "nv":"compass", "sp":"server", "ml":"at-sign", "rm":"mail-open"};
+  const ICONO = {"sv":"sparkles", "pw":"map-pin", "ch":"list-checks", "ch3":"list-checks", "bv":"search", "bv2":"search", "bv3":"search", "ow":"user-round", "ow2":"user-round", "ow3":"user-round", "lf":"cloud-upload", "ac":"refresh-cw", "zb":"mail", "rd":"file-pen", "ti":"send", "wb":"scan-search", "wb3":"scan-search", "cp":"folder", "pr":"landmark", "hr":"house", "tx":"message-square", "rs":"message-square-reply", "al":"phone", "li":"eraser", "ra":"radar", "te":"thermometer", "va":"badge-check", "pu":"gauge", "cu":"shield-check", "qa":"activity", "an":"chart-column", "gm":"mail", "tm":"users", "crm":"database", "tb":"layout-dashboard", "cb":"key-round", "t2":"message-square", "ry":"zap", "rc":"message-square-reply", "nv":"compass", "sp":"server", "ml":"at-sign", "rm":"mail-open", "cm":"house"};
 
   // Ícono de cada agente: línea fina del color de su sección (antes era pixel art; los mapas se quedan solo como color)
   function robotSVG(mod) {

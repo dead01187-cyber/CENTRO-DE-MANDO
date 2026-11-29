@@ -1,0 +1,58 @@
+// =====================================================================
+// Cemi (CMA mensual a los leads de una etapa) — reglas puras, para poder probarlas.
+//   · ultimoToque(lead)        fecha del "Last Touch" de Lofty en ms (0 si nunca).
+//   · ordenar(leads)           del Last Touch más antiguo al más reciente.
+//   · domicilio(lead)          la propiedad a la que se le hace el CMA ("" si no hay una clara).
+//   · revisar(lead, {...})     ¿le toca CMA? → { ok, codigo, motivo }
+//        ya_este_mes  ya se le mandó (o quedó INCIERTO) hace menos de N días: nunca se repite
+//        etapa        ya no está en la etapa · no_sms: Lofty no deja textearle · sin_tel / fuera_ca
+//        sin_domicilio / ambiguo   sin propiedad, o con varias y ninguna marcada "Home"
+//   · resumen(registro, ids)   cuentas del avance (para la pantalla y el Mando)
+// =====================================================================
+(function (g) {
+  const DIA = 864e5, GRUPO = 20;
+  const tiempo = (s) => Date.parse(String(s || "").replace(/GMT$/, "Z")) || 0;
+  const ultimoToque = (l) => { const t = tiempo(l.lastTouch); return t > DIA ? t : 0; }; // 1970 = nunca
+  const ordenar = (leads) => [...leads].sort((a, b) => ultimoToque(a) - ultimoToque(b) || String(a.leadId).localeCompare(String(b.leadId)));
+  const norm = (s) => String(s || "").trim().toLowerCase().replace(/\s+/g, " ");
+
+  function domicilio(l) {
+    const props = (l.leadPropertyList || []).filter((p) => String(p.streetAddress || "").trim() && !p.mailAddress);
+    if (!props.length) return { ok: false, codigo: "sin_domicilio", motivo: "no tiene una propiedad con domicilio en Lofty" };
+    const casa = props.filter((p) => /home/i.test(p.label || ""));
+    const p = casa.length === 1 ? casa[0] : props.length === 1 ? props[0] : null;
+    if (!p) return { ok: false, codigo: "ambiguo", motivo: `tiene ${props.length} propiedades y no queda claro cuál es su casa` };
+    return { ok: true, calle: String(p.streetAddress).trim(), ciudad: String(p.city || "").trim(), id: p.id };
+  }
+
+  // registro[leadId] = { t, estado: "enviado" | "incierto" | "enviando" | "omitido" | "error", motivo }
+  function revisar(l, { ahora = Date.now(), etapa = "Warm", dias = 30, registro = {}, esCA = () => true } = {}) {
+    const r = registro[String(l.leadId)];
+    if (r && ["enviado", "incierto", "enviando"].includes(r.estado) && ahora - r.t < dias * DIA)
+      return { ok: false, codigo: "ya_este_mes", motivo: r.estado === "enviado" ? `ya recibió su CMA hace ${Math.floor((ahora - r.t) / DIA)} día(s)` : "un envío anterior quedó incierto: no se repite" };
+    if (etapa && norm(l.stage) !== norm(etapa)) return { ok: false, codigo: "etapa", motivo: `ya no está en “${etapa}” (está en “${l.stage || "?"}”)` };
+    if (l.cannotText === true) return { ok: false, codigo: "no_sms", motivo: "Lofty dice que no se le puede textear" };
+    const tels = (l.phones || []).map((t) => String(t || "").replace(/\D/g, "")).filter(Boolean);
+    if (!tels.length) return { ok: false, codigo: "sin_tel", motivo: "no tiene teléfono" };
+    if (!tels.some(esCA)) return { ok: false, codigo: "fuera_ca", motivo: "su teléfono no es de California" };
+    const d = domicilio(l);
+    if (!d.ok) return d;
+    return { ok: true, codigo: "ok", domicilio: d };
+  }
+
+  function resumen(registro = {}, ids = [], { ahora = Date.now(), dias = 30 } = {}) {
+    const n = { total: ids.length, enviados: 0, inciertos: 0, omitidos: 0, errores: 0, faltan: 0 };
+    for (const id of ids) {
+      const r = registro[String(id)], fresco = r && ahora - r.t < dias * DIA;
+      if (fresco && r.estado === "enviado") n.enviados++; else if (fresco && (r.estado === "incierto" || r.estado === "enviando")) n.inciertos++;
+      else if (fresco && r.estado === "omitido") n.omitidos++; else if (fresco && r.estado === "error") n.errores++; else n.faltan++;
+    }
+    return n;
+  }
+  const grupoDe = (i) => Math.floor(i / GRUPO) + 1;
+  // ¿salió un SMS a este lead después de t0? (una sola revisión del historial)
+  const salioSms = (textos = [], t0) => textos.some((x) => !/^in/i.test(String(x.direction || x.direccion || "")) && (tiempo(x.textTime || x.communicationTime || x.createTime) || x.t || 0) >= t0 - 60e3);
+
+  g.CEMI_CORE = { ultimoToque, ordenar, domicilio, revisar, resumen, grupoDe, salioSms, GRUPO, DIA };
+  if (typeof module !== "undefined") module.exports = g.CEMI_CORE;
+})(globalThis);

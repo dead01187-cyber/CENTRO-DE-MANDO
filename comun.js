@@ -105,8 +105,8 @@
 
   // Los números que muestran el panel y el Centro de Mando
   async function conteos() {
-    const { addresses = {}, zone = "", bvState = {}, lote = [], bvPendientes = [], loftyListos = 0, svEventos = [], chActivo, loftyKey, chDestino, lote_wb = [], txHoy = {}, cbHoy = {}, t2Hoy = {}, mlHoy = {}, rmRes = {}, ryTarjetas = {}, hrCasos = {}, hrPasos = {}, cpResumen = {}, rsResumen = {}, rcResumen = {}, liResumen = {}, alResumen = {}, carpiRes = {}, wibiRes = {}, radarRes = {}, termiRes = {} } =
-      await chrome.storage.local.get(["addresses", "zone", "bvState", "lote", "bvPendientes", "loftyListos", "svEventos", "chActivo", "loftyKey", "chDestino", "lote_wb", "txHoy", "cbHoy", "t2Hoy", "mlHoy", "rmRes", "ryTarjetas", "hrCasos", "hrPasos", "cpResumen", "rsResumen", "rcResumen", "liResumen", "alResumen", "carpiRes", "wibiRes", "radarRes", "termiRes"]);
+    const { addresses = {}, zone = "", bvState = {}, lote = [], bvPendientes = [], loftyListos = 0, svEventos = [], chActivo, loftyKey, chDestino, lote_wb = [], txHoy = {}, cbHoy = {}, t2Hoy = {}, mlHoy = {}, rmRes = {}, cmRes = {}, ryTarjetas = {}, hrCasos = {}, hrPasos = {}, cpResumen = {}, rsResumen = {}, rcResumen = {}, liResumen = {}, alResumen = {}, carpiRes = {}, wibiRes = {}, radarRes = {}, termiRes = {} } =
+      await chrome.storage.local.get(["addresses", "zone", "bvState", "lote", "bvPendientes", "loftyListos", "svEventos", "chActivo", "loftyKey", "chDestino", "lote_wb", "txHoy", "cbHoy", "t2Hoy", "mlHoy", "rmRes", "cmRes", "ryTarjetas", "hrCasos", "hrPasos", "cpResumen", "rsResumen", "rcResumen", "liResumen", "alResumen", "carpiRes", "wibiRes", "radarRes", "termiRes"]);
     const cfg = { chActivo, loftyKey };
     const zs = zonasDe(zone), done = bvState.done || {};
     const todos = Object.entries(addresses).filter(([, a]) => sirve(a));
@@ -162,6 +162,7 @@
       t2Hoy: t2Hoy.dia === new Date().toLocaleDateString("en-CA") ? t2Hoy.n || 0 : 0, // Texi 2: SMS mandados hoy
       mlHoy: mlHoy.dia === new Date().toLocaleDateString("en-CA") ? mlHoy.n || 0 : 0, // Maili: correos mandados hoy
       rmResp: rmRes.respondieron || 0, rmAbrio: rmRes.abrieron || 0, // Remi
+      cmEnv: cmRes.enviados || 0, cmFaltan: cmRes.faltan || 0, // Cemi
       ryPend: Object.values(ryTarjetas).filter((x) => x.estado === "por aprobar").length, ryHechos: Object.values(ryTarjetas).filter((x) => x.estado === "hecho").length, // Rayo
       enviados: svEventos.filter((e) => new Date(e.t).toDateString() === hoy && /Enviados a Lofty/i.test(e.texto))
         .reduce((s, e) => s + (parseInt((e.texto.match(/(\d+)/) || [])[1], 10) || 0), 0),
@@ -208,7 +209,7 @@
   //   zbuyer     = zBuyer (Zeta, Redi, Timi: Gmail, Lofty y Teams)
   //   actualizar = Actualizar leads (Acti, Veri 2, Owny 2)
   //   hecm       = HECM (Prope, Heri, Chequi 3, Veri 3, Owny 3, Wibi 3)
-  const BRAZO_DE = { cp: "nuevos", pr: "hecm", hr: "hecm", ch3: "hecm", bv3: "hecm", ow3: "hecm", wb3: "hecm", pw: "nuevos", ch: "nuevos", wb: "nuevos", bv: "nuevos", ow: "nuevos", lf: "nuevos", tx: "nuevos", cb: "nuevos", t2: "nuevos", ry: "nuevos", rs: "nuevos", rc: "nuevos", li: "nuevos", al: "nuevos", ra: "zonas", te: "zonas",
+  const BRAZO_DE = { cp: "nuevos", pr: "hecm", hr: "hecm", ch3: "hecm", bv3: "hecm", ow3: "hecm", wb3: "hecm", pw: "nuevos", ch: "nuevos", wb: "nuevos", bv: "nuevos", ow: "nuevos", lf: "nuevos", tx: "nuevos", cb: "nuevos", cm: "nuevos", t2: "nuevos", ry: "nuevos", rs: "nuevos", rc: "nuevos", li: "nuevos", al: "nuevos", ra: "zonas", te: "zonas",
     zb: "zbuyer", rd: "zbuyer", ti: "zbuyer", ac: "actualizar", bv2: "actualizar", ow2: "actualizar" };
   const NOMBRE_BRAZO = { nuevos: "Leads nuevos", zbuyer: "zBuyer", actualizar: "Actualizar leads", hecm: "HECM", zonas: "Zonas calientes" };
   const brazoActual = () => { try { return BRAZO_DE[document.documentElement.dataset.mod] || "nuevos"; } catch (e) { return "nuevos"; } };

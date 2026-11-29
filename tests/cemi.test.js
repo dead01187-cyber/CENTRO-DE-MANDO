@@ -1,0 +1,58 @@
+// Cemi (CMA mensual): reglas puras y conexión al Centro de Mando
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const K = require("../cemi-core.js");
+const REG = require("../registro.js");
+
+const AHORA = Date.parse("2026-01-15T18:00:00Z"), DIA = 864e5;
+const lead = (id, toque, x = {}) => ({ leadId: id, stage: "Warm", phones: ["9495550100"], lastTouch: toque, leadPropertyList: [{ id: 1, label: "Home", streetAddress: "1 Oak St", city: "Irvine" }], ...x });
+const esCA = (t) => /^(949|714)/.test(t);
+
+test("ordenar: del Last Touch más antiguo al más reciente; los que nunca se tocaron van primero", () => {
+  const l = K.ordenar([lead(1, "2026-01-10T00:00:00GMT"), lead(2, "1970-01-01T00:00:00GMT"), lead(3, "2025-06-01T00:00:00GMT"), lead(4, "2026-01-14T00:00:00GMT")]);
+  assert.deepEqual(l.map((x) => x.leadId), [2, 3, 1, 4]);
+});
+
+test("revisar: una vez cada 30 días; un envío incierto o a medias NUNCA se repite dentro del mes", () => {
+  const o = { ahora: AHORA, esCA };
+  assert.equal(K.revisar(lead(1), o).ok, true);
+  assert.equal(K.revisar(lead(1), { ...o, registro: { 1: { t: AHORA - 10 * DIA, estado: "enviado" } } }).codigo, "ya_este_mes");
+  assert.equal(K.revisar(lead(1), { ...o, registro: { 1: { t: AHORA - 31 * DIA, estado: "enviado" } } }).ok, true, "ya pasó el mes");
+  assert.equal(K.revisar(lead(1), { ...o, registro: { 1: { t: AHORA - DIA, estado: "incierto" } } }).codigo, "ya_este_mes");
+  assert.equal(K.revisar(lead(1), { ...o, registro: { 1: { t: AHORA - DIA, estado: "enviando" } } }).codigo, "ya_este_mes");
+  assert.equal(K.revisar(lead(1), { ...o, registro: { 1: { t: AHORA - DIA, estado: "omitido" } } }).ok, true, "un omitido se vuelve a intentar");
+});
+
+test("revisar: salta lo que no se puede verificar (etapa, no SMS, teléfono, domicilio ambiguo)", () => {
+  const o = { ahora: AHORA, esCA }, cod = (x) => K.revisar(lead(1, "", x), o).codigo;
+  assert.equal(cod({ stage: "Hot" }), "etapa");
+  assert.equal(cod({ cannotText: true }), "no_sms");
+  assert.equal(cod({ phones: [] }), "sin_tel");
+  assert.equal(cod({ phones: ["2125550100"] }), "fuera_ca");
+  assert.equal(cod({ leadPropertyList: [] }), "sin_domicilio");
+  assert.equal(cod({ leadPropertyList: [{ streetAddress: "1 Oak St", mailAddress: true }] }), "sin_domicilio", "la dirección de correo no cuenta");
+  assert.equal(cod({ leadPropertyList: [{ streetAddress: "1 Oak St", label: "" }, { streetAddress: "2 Elm St", label: "" }] }), "ambiguo");
+  assert.equal(K.revisar(lead(1, "", { leadPropertyList: [{ streetAddress: "1 Oak St", label: "" }, { streetAddress: "2 Elm St", label: "Home" }] }), o).domicilio.calle, "2 Elm St");
+});
+
+test("resumen, grupos de 20 y revisión del historial", () => {
+  const reg = { a: { t: AHORA - DIA, estado: "enviado" }, b: { t: AHORA - DIA, estado: "incierto" }, c: { t: AHORA - DIA, estado: "omitido" }, d: { t: AHORA - 40 * DIA, estado: "enviado" } };
+  assert.deepEqual(K.resumen(reg, ["a", "b", "c", "d", "e"], { ahora: AHORA }), { total: 5, enviados: 1, inciertos: 1, omitidos: 1, errores: 0, faltan: 2 });
+  assert.deepEqual([K.grupoDe(0), K.grupoDe(19), K.grupoDe(20), K.grupoDe(45)], [1, 1, 2, 3]);
+  const tx = [{ direction: "Outbound", textTime: "2026-01-15T18:00:30GMT" }, { direction: "Inbound", textTime: "2026-01-15T18:05:00GMT" }];
+  assert.ok(K.salioSms(tx, AHORA)); assert.ok(!K.salioSms(tx, AHORA + 10 * 60e3)); assert.ok(!K.salioSms([tx[1]], AHORA));
+});
+
+test("Cemi está en el registro y en el Mando; sin calibrar NO manda (el paso final devuelve bloqueo)", () => {
+  const r = REG.ROBOTS.cm;
+  assert.equal(r.nombre, "Cemi"); assert.equal(r.supervisor, "GROW"); assert.ok(r.permisos.includes("envia_sms"));
+  assert.equal(REG.accion("cm", "armar").aprobacion, false);
+  const raiz = path.join(__dirname, ".."), leer = (f) => fs.readFileSync(path.join(raiz, f), "utf8");
+  assert.match(leer("mando.html"), /data-m="cm" id="e-cm"/); assert.match(leer("mando.html"), /<iframe id="f-cm" src="cm\.html">/);
+  assert.match(leer("mando.js"), /const MODS = \[[^\]]*"cm"/);
+  const js = leer("cm.js");
+  assert.match(js, /async function enviarEnLofty\([^)]*\) \{\s*return \{ estado: "bloqueo"/, "hasta calibrar, el paso final no toca nada");
+  assert.ok(!/message\/sms\/send/.test(js), "Cemi no manda SMS por la API: solo por Send CMA");
+});
