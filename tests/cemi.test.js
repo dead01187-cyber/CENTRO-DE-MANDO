@@ -63,6 +63,15 @@ test("el SMS es uno solo: el texto de Lofty + el enlace del CMA; sin el enlace n
   assert.ok(K.textoOk("  hi! Click on the link for your home value ")); assert.ok(!K.textoOk("Hi Russell, here is your report"));
 });
 
+test("costos del CMA: solo se manda si TODOS quedaron en 0 y Estimated Seller Cost dice $0", () => {
+  assert.equal(K.dinero("$25,020"), 25020); assert.equal(K.dinero(""), 0); assert.equal(K.dinero("0 %"), 0);
+  assert.ok(K.costosEnCero(["0", "$0", "", "$0"], "Estimated Seller Cost $0"));
+  assert.ok(!K.costosEnCero(["0", "$4,170", "", "$0"], "Estimated Seller Cost $4,170"), "Title quedó con valor");
+  assert.ok(!K.costosEnCero(["0", "$0", "", "$0"], "Estimated Seller Cost $8,340"), "el total no es $0");
+  assert.ok(!K.costosEnCero(["0", "$0"], ""), "sin poder leer el total no se da por bueno");
+  assert.ok(K.CAMPOS_COSTO.includes("Seller Commission") && K.CAMPOS_COSTO.includes("Title") && K.CAMPOS_COSTO.includes("Property Tax"));
+});
+
 test("Cemi está en el registro y en el Mando; sin calibrar NO manda (el paso final devuelve bloqueo)", () => {
   const r = REG.ROBOTS.cm;
   assert.equal(r.nombre, "Cemi"); assert.equal(r.supervisor, "GROW"); assert.ok(r.permisos.includes("envia_sms"));

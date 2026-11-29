@@ -19,7 +19,9 @@ del CMA; si no, omite ese lead. Un envío solo cuenta como hecho si en el histor
    Lofty muestra **Build CMA** con **3 palomitas**: Cemi espera a que estén las 3 antes de seguir. Si no se completan,
    omite ese lead ("error al crear el CMA").
 2. Asistente **Create CMA Report**: Subject → Search (comparables que propone Lofty) → **Estimate** → Presentation.
-3. En **Estimate**, todo "Estimated Selling Cost" va en **0** (comisión, title, property tax, etc.): "Estimated Seller Cost $0".
+3. En **Estimate**, todo "Estimated Selling Cost" va en **0**. Lofty trae por defecto **Seller Commission** (un %),
+   **Title** y **Property Tax** con valor; Cemi pone 0 en esos tres y en cualquier otro que no venga vacío. Solo sigue si
+   todos quedaron en 0 **y** "Estimated Seller Cost" dice **$0**; si no, omite ese lead.
 4. Pantalla "The CMA for … has been published" → ícono del globito de texto → ventana **COMPARATIVE MARKET ANALYSIS**
    (From / To / mensaje) → se cambia el mensaje por el corto → **Send**.
 

@@ -57,7 +57,15 @@
   // el texto de abajo + el enlace del reporte que genera Lofty. Sin SMS de presentación aparte.
   // Costos del CMA (decisión del jefe): en el paso "Estimate" todo lo de "Estimated Selling Cost" va en 0
   // (Seller Commission, Buyer Compensation, Title, Escrow, Property Tax, HOA, Mortgage Payoff, Misc.): "Estimated Seller Cost" debe quedar en $0.
+  // Captura del jefe (29-nov-2026): Lofty trae por defecto Seller Commission (un % que calcula p. ej. $25,020), Title ($4,170)
+  // y Property Tax ($8,340); Buyer Compensation, Escrow, HOA Dues, Mortgage Payoff y Miscellaneous vienen vacíos.
+  // Cemi pone 0 en el % de Seller Commission y $0 en Title y Property Tax, y en cualquier otro que traiga valor.
   const COSTOS_EN_CERO = true;
+  const CAMPOS_COSTO = ["Seller Commission", "Buyer Compensation", "Title", "Escrow", "Property Tax", "Hoa Dues", "Mortgage Payoff", "Miscellaneous"];
+  // "$25,020" → 25020 · "" → 0 · "0 %" → 0
+  const dinero = (v) => Number(String(v == null ? "" : v).replace(/[^0-9.]/g, "")) || 0;
+  // ¿quedó todo en 0? valores = lo que dicen los campos de costo; costoTotal = el texto de "Estimated Seller Cost"
+  const costosEnCero = (valores = [], costoTotal = "") => valores.every((v) => dinero(v) === 0) && /\$\s*0(\.0+)?\s*$/.test(String(costoTotal).trim());
   const TEXTO = "Hi! click on the link for your home value";
   const RE_ENLACE = /lofty\.com\/api\/cma\/report\//i;
   // ¿salió el SMS del CMA (con su enlace) después de t0? Un SMS de salida SIN el enlace del CMA no cuenta.
@@ -75,6 +83,6 @@
   // En la ventana del SMS Lofty avisa si el teléfono no sirve ("This number is a Bad Number. Please select a different number…")
   const numeroMalo = (textoVentana) => /bad number|select a different number|invalid number|cannot (be )?text|opted out|unsubscribed/i.test(String(textoVentana || ""));
 
-  g.CEMI_CORE = { ultimoToque, ordenar, domicilio, revisar, resumen, grupoDe, salioSms, salioCma, textoOk, armarSms, paraOk, numeroMalo, TEXTO, COSTOS_EN_CERO, GRUPO, DIA };
+  g.CEMI_CORE = { ultimoToque, ordenar, domicilio, revisar, resumen, grupoDe, salioSms, salioCma, textoOk, armarSms, paraOk, numeroMalo, TEXTO, COSTOS_EN_CERO, CAMPOS_COSTO, dinero, costosEnCero, GRUPO, DIA };
   if (typeof module !== "undefined") module.exports = g.CEMI_CORE;
 })(globalThis);
