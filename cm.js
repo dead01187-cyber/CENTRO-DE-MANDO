@@ -144,27 +144,34 @@ function sondaFicha(calle) {
     if (!dir) return { ...out, nota: "no encontré la casa del lead en Owned Properties" };
     let tarjeta = dir; for (let k = 0; k < 6 && tarjeta.parentElement && txt(tarjeta.parentElement).length < 400; k++) tarjeta = tarjeta.parentElement;
     out.tarjeta = { texto: txt(tarjeta).slice(0, 300), html: tarjeta.outerHTML.replace(/\s+/g, " ").replace(/ data-v-[a-z0-9]+(="")?/g, "").slice(0, 1800) };
-    // el botón "⋯": el último control chico de la tarjeta que no tiene texto (o cuyo texto son puntos)
-    const controles = [...tarjeta.querySelectorAll("button, [role=button], [class*=more], [class*=dropdown], [class*=ellipsis], [class*=dot], svg, i")].filter(visible).filter((e) => { const r = e.getBoundingClientRect(); return r.width <= 48 && r.height <= 48 && /^[.·…⋯]*$/.test(txt(e)); });
-    out.controles = controles.slice(0, 10).map(pinta);
-    const puntos = controles[controles.length - 1];
-    if (!puntos) return { ...out, nota: "no encontré el botón ⋯ de la casa" };
-    clic(puntos); await espera(1500); out.pasos.push("clic en ⋯");
-    let cma = hojas(/^send cma$/i)[0];
-    if (!cma) { puntos.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true })); await espera(1500); cma = hojas(/^send cma$/i)[0]; }
-    out.menu = hojas(/^(send cma|create transaction|edit|delete|cloud ?cma.*)$/i).map(pinta);
-    if (!cma) return { ...out, nota: "se abrió el ⋯ pero no vi “Send CMA”", conCma: hojas(/cma/i).map(pinta) };
-    // submenú: pasar el mouse por Send CMA y ver qué opciones salen
-    const antes = new Set(hojas(/.{2,40}/).map((e) => e));
-    const fila = cma.closest("li, [role=menuitem], [class*=item]") || cma;
-    for (const t of ["mouseenter", "mouseover", "mousemove"]) { fila.dispatchEvent(new MouseEvent(t, { bubbles: true })); cma.dispatchEvent(new MouseEvent(t, { bubbles: true })); }
-    await espera(1800);
-    const nuevos = hojas(/^.{2,40}$/).filter((e) => !antes.has(e) && e.closest("[class*=popper], [class*=dropdown], [class*=menu], [class*=popover], [role=menu]"));
-    out.submenu = nuevos.slice(0, 10).map(pinta);
-    const sinNube = nuevos.filter((e) => !/cloud/i.test(txt(e)));
-    if (nuevos.length && !sinNube.length) return { ...out, nota: "en el submenú solo aparece Cloud CMA: no di clic" };
-    if (sinNube.length > 1) return { ...out, nota: "el submenú tiene varias opciones y no sé cuál es: no di clic. Dime cuál escoges." };
-    clic(sinNube[0] || fila); out.pasos.push(`clic en ${sinNube[0] ? "“" + txt(sinNube[0]) + "” (submenú de Send CMA)" : "Send CMA"}`);
+    // Selectores vistos en el Lofty real (29-nov-2026): la tarjeta es .lead-properties-card; el "⋯" es
+    // .property-action .more-action-icon; adentro, "Send CMA" es un selector .cma-select-wrapper con sus opciones.
+    const card = dir.closest(".lead-properties-card, .property-item") || tarjeta;
+    const puntos = card.querySelector(".property-action .more-action-icon") || card.querySelector(".more-action-icon, .icon-more_01");
+    if (!puntos) return { ...out, nota: "no encontré el botón ⋯ (More Action) de la casa" };
+    const limpio = (e) => e.outerHTML.replace(/\s+/g, " ").replace(/ data-v-[a-z0-9]+(="")?/g, "").replace(/ data-(dark-mod|placement|max-width|max-height|font-size|offset|show-tip|delay|is-show|manual|extra-class|wrapper-max-width)="[^"]*"/g, "");
+    clic(puntos); await espera(1500); out.pasos.push("clic en ⋯ (More Action)");
+    const caja = card.querySelector(".lead-property-action-dropdown-box") || document.querySelector(".lead-property-action-dropdown-box");
+    if (!caja || !visible(caja)) { const ic = card.querySelector(".property-action .com-dropdown-body"); if (ic) { clic(ic); await espera(1500); out.pasos.push("segundo intento sobre el contenedor del ⋯"); } }
+    const menu = [...document.querySelectorAll(".lead-property-action-dropdown-box")].find(visible);
+    if (!menu) return { ...out, nota: "di clic en ⋯ pero el menú no se abrió", menuHtml: caja ? limpio(caja).slice(0, 3500) : "" };
+    out.menu = [...menu.querySelectorAll("[data-tip], li, .com-dropdown-label, [class*=item]")].filter(visible).map(pinta).slice(0, 12);
+    const etiqueta = menu.querySelector(".cma-select-wrapper .com-dropdown-label") || hojas(/^send cma$/i)[0];
+    if (!etiqueta) return { ...out, nota: "se abrió el ⋯ pero no vi “Send CMA”", menuHtml: limpio(menu).slice(0, 3500) };
+    const sel = etiqueta.closest(".cma-select-wrapper") || etiqueta.parentElement;
+    for (const t of ["mouseenter", "mouseover", "mousemove"]) { sel.dispatchEvent(new MouseEvent(t, { bubbles: true })); etiqueta.dispatchEvent(new MouseEvent(t, { bubbles: true })); }
+    await espera(1500);
+    // las opciones viven en el .com-dropdown que es HIJO directo del selector (no confundir con el menú de afuera)
+    const lista = () => [...sel.children].find((c) => c.classList.contains("com-dropdown")) || [...document.querySelectorAll(".com-dropdown")].filter(visible).find((d) => !d.contains(sel) && !sel.contains(d) && /cma/i.test(txt(d)));
+    const opciones = () => { const d = lista(); return d && visible(d) ? [...d.querySelectorAll("li, [class*=option], [class*=item], [data-tip], span, div")].filter(visible).filter((e) => txt(e) && txt(e).length < 40 && e !== etiqueta && ![...e.children].some((c) => txt(c) === txt(e))) : []; };
+    if (!opciones().length) { clic(etiqueta); await espera(1500); out.pasos.push("clic en Send CMA para abrir sus opciones"); }
+    const ops = opciones();
+    out.submenu = ops.map(pinta); out.selectorHtml = limpio(sel).slice(0, 3000);
+    if (!ops.length) return { ...out, nota: "abrí Send CMA pero no vi sus opciones: no di clic en nada más" };
+    const sinNube = ops.filter((e) => !/cloud/i.test(txt(e)));
+    if (!sinNube.length) return { ...out, nota: "en Send CMA solo aparece Cloud CMA: no di clic" };
+    if (sinNube.length > 1) return { ...out, nota: "Send CMA tiene varias opciones y no sé cuál es: no di clic. Dime cuál escoges." };
+    clic(sinNube[0]); out.pasos.push(`clic en “${txt(sinNube[0])}” (opción de Send CMA)`);
     await espera(1200);
     return out;
   })();
