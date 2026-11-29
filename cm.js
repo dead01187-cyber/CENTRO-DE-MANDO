@@ -115,27 +115,47 @@ async function enviarEnLofty(/* lead, domicilio */) {
   return { estado: "bloqueo", motivo: "falta calibrar el paso “Send CMA” con la prueba de 1 lead" };
 }
 // Lo que corre DENTRO de la ficha del lead durante la prueba: busca "Send CMA", le da clic y describe lo que aparece. No manda nada.
-function sondaEnPagina() {
+function sondaEnPagina(calle) {
   const espera = (ms) => new Promise((r) => setTimeout(r, ms));
   const visible = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
   const txt = (e) => (e.innerText || e.textContent || "").replace(/\s+/g, " ").trim();
-  const hojas = (re) => [...document.querySelectorAll("button, a, span, div, li")].filter((e) => visible(e) && re.test(txt(e)) && ![...e.children].some((c) => re.test(txt(c))));
+  // todos los elementos, también los que viven dentro de shadow DOM
+  const todos = (raiz = document) => { const o = []; const ver = (n) => { for (const e of n.querySelectorAll("*")) { o.push(e); if (e.shadowRoot) ver(e.shadowRoot); } }; ver(raiz); return o; };
+  const hojas = (re, soloVisibles = true) => todos().filter((e) => (!soloVisibles || visible(e)) && re.test(txt(e)) && ![...e.children].some((c) => re.test(txt(c))));
+  const pinta = (e) => `<${e.tagName.toLowerCase()} class="${String(e.className && e.className.baseVal !== undefined ? e.className.baseVal : e.className).slice(0, 60)}"${visible(e) ? "" : " OCULTO"}> ${txt(e).slice(0, 70)}`;
   return (async () => {
-    const out = { url: location.href, titulo: document.title };
-    for (let i = 0; i < 40 && !document.body.innerText.trim(); i++) await espera(500);
-    await espera(4000);
-    if (/login|signin/i.test(location.href) || document.querySelector("input[type=password]")) return { ...out, bloqueo: "la sesión de Lofty está cerrada" };
-    window.scrollTo(0, document.body.scrollHeight); await espera(1200);
-    const cma = hojas(/^send cma$/i), nube = hojas(/cloud ?cma/i);
-    out.sendCma = cma.length; out.cloudCma = nube.length;
-    out.botonesConCma = hojas(/cma/i).slice(0, 12).map((e) => `<${e.tagName.toLowerCase()} class="${String(e.className).slice(0, 60)}"> ${txt(e).slice(0, 60)}`);
-    if (!cma.length) return { ...out, nota: nube.length ? "solo aparece Cloud CMA" : "no encontré “Send CMA” en la ficha" };
+    const out = { marco: window === top ? "principal" : "interno", url: location.href.slice(0, 160), titulo: document.title };
+    for (let i = 0; i < 60 && txt(document.body).length < 200; i++) await espera(500); // esperar a que cargue la ficha
+    await espera(3000);
+    out.letras = txt(document.body).length;
+    if (window === top && (/login|signin/i.test(location.href) || document.querySelector("input[type=password]"))) return { ...out, bloqueo: "la sesión de Lofty está cerrada" };
+    if (out.letras < 50) return out; // marco vacío
+    // bajar poco a poco para que carguen las secciones de abajo (Properties)
+    const cajas = [document.scrollingElement, ...todos().filter((e) => e.scrollHeight > e.clientHeight + 200 && /auto|scroll/.test(getComputedStyle(e).overflowY))].filter(Boolean);
+    for (const c of cajas.slice(0, 6)) { for (let y = 0; y <= c.scrollHeight; y += 500) { c.scrollTop = y; await espera(250); } }
+    await espera(1200);
+    const reCalle = calle ? new RegExp(calle.split(/\s+/).slice(0, 2).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+"), "i") : null;
+    out.pestanas = hojas(/^(engagement|profile|activity|timeline|properties|property|transactions?|insights?|details?|overview|tasks?|notes?)$/i).slice(0, 14).map(pinta);
+    out.conCma = hojas(/cma/i, false).slice(0, 15).map(pinta);
+    out.parecidos = hojas(/home valu|valuation|market report|send report|presentation/i, false).slice(0, 12).map(pinta);
+    out.titulosProperties = hojas(/^propert(y|ies)\b.{0,20}$/i, false).slice(0, 6).map(pinta);
+    const dir = reCalle ? hojas(reCalle, false)[0] : null;
+    if (dir) { // la tarjeta de la propiedad: subir hasta un contenedor razonable y describir lo que tiene
+      let t = dir; for (let k = 0; k < 6 && t.parentElement && txt(t.parentElement).length < 600; k++) t = t.parentElement;
+      t.scrollIntoView({ block: "center" }); await espera(800);
+      t.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true })); t.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })); await espera(1200); // algunos botones salen al pasar el mouse
+      out.tarjeta = { texto: txt(t).slice(0, 500), controles: [...t.querySelectorAll("button, a, [role=button], svg, i, img, [class*=icon], [class*=btn], [class*=more], [class*=menu]")].slice(0, 30).map((e) => pinta(e) + (e.getAttribute("title") || e.getAttribute("aria-label") ? ` [${e.getAttribute("title") || e.getAttribute("aria-label")}]` : "")),
+        html: t.outerHTML.replace(/\s+/g, " ").replace(/ data-v-[a-z0-9]+(="")?/g, "").slice(0, 2500) };
+      out.conCmaDespues = hojas(/cma/i, false).slice(0, 10).map(pinta);
+    } else out.tarjeta = "no encontré el domicilio en esta pantalla";
+    const cma = hojas(/^send cma$/i);
+    out.sendCma = cma.length; out.cloudCma = hojas(/cloud ?cma/i, false).length;
+    if (!cma.length) return { ...out, nota: "no encontré “Send CMA” visible; no di clic en nada" };
     cma[0].scrollIntoView({ block: "center" }); await espera(600); cma[0].click(); await espera(7000);
-    const cajas = [...document.querySelectorAll('[role=dialog], .el-dialog, .el-drawer, .modal, [class*="dialog"], [class*="modal"], [class*="popup"], [class*="drawer"]')].filter(visible).filter((e) => txt(e).length > 10);
-    const caja = cajas.sort((a, b) => txt(a).length - txt(b).length)[0];
-    out.ventana = caja ? { clase: String(caja.className).slice(0, 120), texto: txt(caja).slice(0, 1500),
-      botones: [...caja.querySelectorAll("button, a, [role=button], input, textarea, select, [role=radio], [role=tab], label")].filter(visible).slice(0, 40).map((e) => `<${e.tagName.toLowerCase()}${e.type ? " type=" + e.type : ""} class="${String(e.className).slice(0, 50)}"> ${(txt(e) || e.placeholder || e.value || "").slice(0, 70)}`) }
-      : { nota: "después del clic no apareció ninguna ventana", texto: document.body.innerText.replace(/\s+/g, " ").slice(-800) };
+    const vent = todos().filter((e) => e.matches('[role=dialog], .el-dialog, .el-drawer, .modal, [class*="dialog"], [class*="modal"], [class*="popup"], [class*="drawer"]')).filter(visible).filter((e) => txt(e).length > 10).sort((a, b) => txt(a).length - txt(b).length)[0];
+    out.ventana = vent ? { clase: String(vent.className).slice(0, 120), texto: txt(vent).slice(0, 1500),
+      botones: [...vent.querySelectorAll("button, a, [role=button], input, textarea, select, [role=radio], [role=tab], label")].filter(visible).slice(0, 40).map((e) => pinta(e) + (e.placeholder ? ` [${e.placeholder}]` : "") + (e.value ? ` =${String(e.value).slice(0, 80)}` : "")) }
+      : { nota: "después del clic no apareció ninguna ventana", texto: txt(document.body).slice(-800) };
     return out; // se deja la ventana abierta para que el jefe la vea; NO se da clic en ningún botón de enviar
   })();
 }
@@ -154,8 +174,9 @@ async function probar() {
     ver(`Prueba: abro la ficha de ${lead.firstName || ""} ${lead.lastName || ""} y doy clic en “Send CMA”. No mando nada…`);
     const t = await abrirPestana(`https://crm.lofty.com/admin/home/detail?leadId=${lead.leadId}&type=all`, "nuevos");
     await chrome.tabs.update(t.id, { active: true }).catch(() => {});
-    const [r] = await chrome.scripting.executeScript({ target: { tabId: t.id }, func: sondaEnPagina });
-    const diag = { version: chrome.runtime.getManifest().version, lead: String(lead.leadId), domicilio: rev.domicilio, ...(r && r.result) };
+    const rs = await chrome.scripting.executeScript({ target: { tabId: t.id, allFrames: true }, func: sondaEnPagina, args: [rev.domicilio.calle] });
+    const marcos = rs.map((x) => x && x.result).filter((x) => x && (x.letras >= 50 || x.bloqueo));
+    const diag = { version: chrome.runtime.getManifest().version, lead: String(lead.leadId), domicilio: rev.domicilio, bloqueo: (marcos.find((m) => m.bloqueo) || {}).bloqueo, marcos };
     $("diag").textContent = JSON.stringify(diag, null, 2); $("diagCaja").hidden = false;
     await chrome.storage.local.set({ cmDiag: { t: Date.now(), ...diag } });
     decir(diag.bloqueo ? `Cemi (prueba): ${diag.bloqueo}. Abre Lofty en Brave con la cuenta correcta y vuelve a probar.` : `Cemi (prueba): listo, no mandé nada. Copia lo que vi (botón “Copiar”) y pásaselo a Claude para terminar el último paso. Dejé la ficha abierta para que cierres la ventana del CMA.`, diag.bloqueo ? "error" : undefined);
