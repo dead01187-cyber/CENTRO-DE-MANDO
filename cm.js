@@ -222,14 +222,42 @@ function sondaAsistente() {
         f.publicado = true; f.iconos = [...new Set(chicos.map(desc))].slice(0, 40);
         const globo = chicos.filter((e) => /text|sms|message|chat|msg/i.test(desc(e)) && !/email|mail/i.test(desc(e))).filter((e) => !chicos.some((o) => o !== e && e.contains(o) && /text|sms|message|chat|msg/i.test(desc(o))));
         f.globitos = globo.map(desc).slice(0, 6);
-        if (globo.length) {
-          globo[0].scrollIntoView({ block: "center" }); for (const t of ["mousedown", "mouseup"]) globo[0].dispatchEvent(new MouseEvent(t, { bubbles: true })); globo[0].dispatchEvent(new MouseEvent("click", { bubbles: true })); await espera(4000);
-          const v = [...document.querySelectorAll('[role=dialog], .el-dialog, [class*="dialog"], [class*="modal"]')].filter(visible).filter((e) => /comparative market analysis/i.test(txt(e))).sort((a, b) => txt(a).length - txt(b).length)[0];
-          f.ventanaSms = v ? { clase: clase(v), texto: txt(v).slice(0, 700), mensaje: (v.querySelector("textarea") || {}).value || txt(v.querySelector("[contenteditable]") || document.createElement("i")),
-            campo: v.querySelector("textarea") ? "textarea" : v.querySelector("[contenteditable]") ? "contenteditable" : "?", botones: [...v.querySelectorAll("button, [role=button]")].filter(visible).map((e) => `<${e.tagName.toLowerCase()} class="${clase(e)}"> ${txt(e)}`), html: v.outerHTML.replace(/\s+/g, " ").replace(/ data-v-[a-z0-9]+(="")?/g, "").slice(0, 2500) }
-            : "di clic en el globito pero no se abrió la ventana COMPARATIVE MARKET ANALYSIS";
+        const limpio = (e, n) => e.outerHTML.replace(/\s+/g, " ").replace(/ data-v-[a-z0-9]+(="")?/g, "").replace(/ data-(dark-mod|placement|max-width|max-height|font-size|offset|show-tip|delay|is-show|manual|extra-class|wrapper-max-width)="[^"]*"/g, "").slice(0, n);
+        const tituloSms = () => [...document.querySelectorAll("*")].filter(visible).find((e) => /^comparative market analysis$/i.test(txt(e)) && !e.children.length);
+        // el globito bueno es el que está junto al sobre (icon-mail_01) y la liga (icon-link): la fila de "compartir"
+        const fila = globo.find((e) => e.parentElement && e.parentElement.parentElement && e.parentElement.parentElement.querySelector(".icon-mail_01, .icon-link")) || globo[globo.length - 1];
+        if (fila) {
+          let zona = fila; for (let k = 0; k < 4 && zona.parentElement && !zona.querySelector(".icon-mail_01"); k++) zona = zona.parentElement;
+          f.filaCompartir = limpio(zona, 1500);
+          for (const blanco of [fila, fila.parentElement, fila.parentElement && fila.parentElement.parentElement]) {
+            if (!blanco || tituloSms()) break;
+            blanco.scrollIntoView({ block: "center" }); for (const t of ["mouseenter", "mouseover", "mousedown", "mouseup"]) blanco.dispatchEvent(new MouseEvent(t, { bubbles: true })); blanco.click();
+            for (let k = 0; k < 16 && !tituloSms(); k++) await espera(500);
+          }
+          const tit = tituloSms();
+          if (tit) {
+            let v = tit; for (let k = 0; k < 8 && v.parentElement && !(v.querySelector("textarea, [contenteditable=true]") && [...v.querySelectorAll("*")].some((e) => /^send$/i.test(txt(e)))); k++) v = v.parentElement;
+            const campo = v.querySelector("textarea") || v.querySelector("[contenteditable=true]");
+            f.ventanaSms = { clase: clase(v), texto: txt(v).slice(0, 600), mensaje: campo ? (campo.value !== undefined ? campo.value : txt(campo)) : "", campo: campo ? `<${campo.tagName.toLowerCase()} class="${clase(campo)}">` : "no encontré el cuadro del mensaje",
+              botones: [...v.querySelectorAll("button, [role=button], [class*=btn]")].filter(visible).filter((e) => txt(e) && txt(e).length < 30).map((e) => `<${e.tagName.toLowerCase()} class="${clase(e)}"> ${txt(e)}`), html: limpio(v, 3500) };
+            // cerrar con Cancel (nunca Send) para poder seguir mirando el paso Estimate
+            const cancelar = [...v.querySelectorAll("button, [role=button], [class*=btn]")].filter(visible).find((e) => /^cancel$/i.test(txt(e)));
+            if (cancelar) { cancelar.click(); await espera(1500); f.ventanaSms.cerrada = "con Cancel"; }
+          } else f.ventanaSms = "di clic en el globito (y en sus contenedores) pero no se abrió la ventana COMPARATIVE MARKET ANALYSIS";
         }
-        f.alto = "llegué a la pantalla final; NO di clic en Send (deja la ventana abierta: ciérrala con Cancel)"; break;
+        // Paso "Estimate": ahí están los costos que el jefe quiere en 0. Solo se MIRA (valores por defecto y botones).
+        if (!tituloSms()) {
+          const pasoEst = [...document.querySelectorAll("*")].filter(visible).filter((e) => /^(3\s*)?estimate$/i.test(txt(e))).sort((a, b) => txt(b).length - txt(a).length)[0];
+          f.botonesPublicado = [...document.querySelectorAll("button, [role=button], [class*=btn]")].filter(visible).filter(fueraDelMenu).filter((e) => txt(e) && txt(e).length < 30).map((e) => `<${e.tagName.toLowerCase()} class="${clase(e)}"> ${txt(e)}`).slice(0, 15);
+          if (pasoEst) {
+            pasoEst.click(); await espera(7000);
+            const cont = [...document.querySelectorAll("*")].filter(visible).find((e) => /^estimated selling cost$/i.test(txt(e)));
+            let caja = cont; for (let k = 0; k < 5 && caja && caja.parentElement && caja.querySelectorAll("input").length < 4; k++) caja = caja.parentElement;
+            f.estimate = { url: location.href.slice(0, 160), llegue: !!cont, pantalla: foto(), costosHtml: caja ? limpio(caja, 6000) : "",
+              botones: [...document.querySelectorAll("button, [role=button], [class*=btn]")].filter(visible).filter(fueraDelMenu).filter((e) => txt(e) && txt(e).length < 30).map((e) => `<${e.tagName.toLowerCase()} class="${clase(e)}"> ${txt(e)}`).slice(0, 20) };
+          } else f.estimate = "no encontré el paso “3 Estimate” para darle clic";
+        }
+        f.alto = "llegué a la pantalla final y miré el paso Estimate; NO di clic en Send ni cambié ningún valor"; break;
       }
       if (peligro.length) { f.alto = `aquí ya hay botones de mandar (${peligro.map(txt).slice(0, 5).join(" | ")}): me detengo sin tocar nada`; break; }
       if (!sig) { f.alto = "no encontré un botón Next: me detengo"; break; }

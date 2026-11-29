@@ -21,6 +21,12 @@ del CMA; si no, omite ese lead. Un envío solo cuenta como hecho si en el histor
 4. Pantalla "The CMA for … has been published" → ícono del globito de texto → ventana **COMPARATIVE MARKET ANALYSIS**
    (From / To / mensaje) → se cambia el mensaje por el corto → **Send**.
 
+### Lo que enseñó la prueba en el Lofty real (29-nov-2026)
+- La opción "Send CMA" del menú **crea y publica el CMA sola** y abre en otra pestaña
+  `/admin/home/cma/guide/step5?id=…` ("The CMA for … has been published"). No pasa por Subject/Search/Estimate.
+- Brave **bloquea** esa pestaña porque el clic lo da un robot. Cemi anota la dirección que pidió Lofty y la abre él.
+- Para dejar los costos en 0 hay que entrar al paso **3 Estimate** de ese mismo CMA y volver a publicar.
+
 ## Estado: falta el último paso
 Todo el motor está hecho y probado **menos los clics dentro de Lofty** después de "Send CMA". No se pueden escribir
 sin ver tu pantalla, y la regla es no improvisar. Por eso:
