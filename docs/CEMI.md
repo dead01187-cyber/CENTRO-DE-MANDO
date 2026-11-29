@@ -9,8 +9,17 @@ Uno solo por lead, el mismo que salió de tu Lofty el 23 de noviembre:
 > Hi! click on the link for your home value
 > (enlace al CMA de su casa, lo pone Lofty)
 
-Sin SMS de presentación aparte. Si la ventana de Lofty propone otro texto, Cemi omite ese lead. Un envío solo cuenta
-como hecho si en el historial aparece un SMS de salida **con el enlace del CMA**.
+Lofty propone por defecto un texto más largo ("Hi Joe, Take a look at this comparative market analysis (CMA) that I
+prepared for you for …", 249 letras = 2 SMS). Cemi lo cambia por el corto de arriba conservando el enlace: cabe en 1 SMS.
+Sin SMS de presentación aparte. Antes de mandar revisa que el "To:" sea un teléfono del lead y que haya un solo enlace
+del CMA; si no, omite ese lead. Un envío solo cuenta como hecho si en el historial aparece un SMS de salida **con el enlace del CMA**.
+
+## El camino en Lofty (como lo enseñó el jefe)
+1. Ficha del lead → pestaña **Properties** → en la casa ("Home"), botón **⋯** → **Send CMA**.
+2. Asistente **Create CMA Report**: Subject → Search (comparables que propone Lofty) → **Estimate** → Presentation.
+3. En **Estimate**, todo "Estimated Selling Cost" va en **0** (comisión, title, property tax, etc.): "Estimated Seller Cost $0".
+4. Pantalla "The CMA for … has been published" → ícono del globito de texto → ventana **COMPARATIVE MARKET ANALYSIS**
+   (From / To / mensaje) → se cambia el mensaje por el corto → **Send**.
 
 ## Estado: falta el último paso
 Todo el motor está hecho y probado **menos los clics dentro de Lofty** después de "Send CMA". No se pueden escribir

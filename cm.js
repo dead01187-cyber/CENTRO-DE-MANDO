@@ -10,8 +10,12 @@
 // · Solo se detiene TODO por un bloqueo general (sesión de Lofty cerrada, navegador sin responder, Lofty no contesta):
 //   avisa en la bitácora y en la notificación de la extensión dónde se quedó y qué falta. Al volver a "Empezar" retoma ahí.
 // · Fuera de horario (8–21 California, política de SMS) espera y sigue solo al abrir el horario.
-// EL SMS: uno solo por lead, el de Lofty: "Hi! click on the link for your home value" + el enlace del reporte (CEMI_CORE.TEXTO).
-//   Sin SMS de presentación. Si la ventana de Lofty propone otro texto, ese lead se omite (CEMI_CORE.textoOk).
+// EL SMS: uno solo por lead: "Hi! click on the link for your home value" + el enlace del reporte (CEMI_CORE.armarSms).
+//   Lofty propone otro texto más largo ("Hi Joe, Take a look at this comparative market analysis…", 2 SMS): Cemi lo
+//   cambia por el corto conservando el enlace. Si en la ventana no hay enlace del CMA, ese lead se omite. Sin SMS de presentación.
+// CAMINO EN LOFTY: ficha → Properties → ⋯ de la casa → Send CMA → Create CMA Report (Subject → Search → Estimate con
+//   todos los costos en 0 → Presentation) → "The CMA for … has been published" → globito de texto → ventana
+//   COMPARATIVE MARKET ANALYSIS (From / To / mensaje) → Send.
 // PASO FINAL ("Send CMA" en la pantalla de Lofty): está en enviarEnLofty(). Hasta que se calibre con la prueba de 1 lead,
 // devuelve "bloqueo" y el botón Empezar queda apagado: Cemi NO improvisa clics.
 // =====================================================================
@@ -49,7 +53,7 @@ async function cargar() {
   const st = await chrome.storage.local.get(["cmConfig", "cmCola", "cmRegistro", "txKey", "t2Key"]);
   cfg = { ...cfg, ...(st.cmConfig || {}) }; cola = st.cmCola || cola; registro = st.cmRegistro || {};
   $("etapa").value = cfg.etapa; $("cuenta").value = cfg.cuenta; $("dias").value = cfg.dias; $("auto").checked = !!cfg.auto;
-  $("smsTxt").textContent = `${K.TEXTO}\n[enlace al CMA de su casa, lo pone Lofty]`;
+  $("smsTxt").textContent = `${K.TEXTO}\n[enlace al CMA de su casa, lo pone Lofty]\n\n(Cabe en 1 SMS. El texto que propone Lofty es más largo y ocupa 2; Cemi lo cambia por este.)`;
   $("cuentaTxt").textContent = st[cfg.cuenta] ? "Cuenta conectada. Ojo: Brave debe tener abierta la sesión de Lofty de ESTA misma cuenta." : "Falta la API key de esa cuenta (ponla en la pestaña de Texi o de Texi 2).";
   pintar();
 }
@@ -114,49 +118,103 @@ async function buscar() {
 async function enviarEnLofty(/* lead, domicilio */) {
   return { estado: "bloqueo", motivo: "falta calibrar el paso “Send CMA” con la prueba de 1 lead" };
 }
-// Lo que corre DENTRO de la ficha del lead durante la prueba: busca "Send CMA", le da clic y describe lo que aparece. No manda nada.
-function sondaEnPagina(calle) {
+// ---------- Prueba de 1 lead (NO manda): recorre el camino que enseñó el jefe y anota cada pantalla ----------
+// Camino: ficha del lead → pestaña "Properties" → "⋯" de la casa → "Send CMA" (tiene submenú) → asistente
+// "Create CMA Report" (Subject → Search → Estimate → Presentation) → ventana para mandar.
+// Fase 1 (en la ficha): llega hasta dar clic en Send CMA. Solo da clic en: Properties, el "⋯" y Send CMA / su opción.
+function sondaFicha(calle) {
   const espera = (ms) => new Promise((r) => setTimeout(r, ms));
-  const visible = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+  const visible = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== "hidden"; };
   const txt = (e) => (e.innerText || e.textContent || "").replace(/\s+/g, " ").trim();
-  // todos los elementos, también los que viven dentro de shadow DOM
-  const todos = (raiz = document) => { const o = []; const ver = (n) => { for (const e of n.querySelectorAll("*")) { o.push(e); if (e.shadowRoot) ver(e.shadowRoot); } }; ver(raiz); return o; };
-  const hojas = (re, soloVisibles = true) => todos().filter((e) => (!soloVisibles || visible(e)) && re.test(txt(e)) && ![...e.children].some((c) => re.test(txt(c))));
-  const pinta = (e) => `<${e.tagName.toLowerCase()} class="${String(e.className && e.className.baseVal !== undefined ? e.className.baseVal : e.className).slice(0, 60)}"${visible(e) ? "" : " OCULTO"}> ${txt(e).slice(0, 70)}`;
+  const hojas = (re) => [...document.querySelectorAll("*")].filter((e) => visible(e) && re.test(txt(e)) && ![...e.children].some((c) => re.test(txt(c))));
+  const clase = (e) => String(e.className && e.className.baseVal !== undefined ? e.className.baseVal : e.className || "").slice(0, 70);
+  const pinta = (e) => `<${e.tagName.toLowerCase()} class="${clase(e)}"> ${txt(e).slice(0, 60)}`;
+  const clic = (e) => { e.scrollIntoView({ block: "center" }); for (const t of ["mouseenter", "mouseover", "mousedown", "mouseup"]) e.dispatchEvent(new MouseEvent(t, { bubbles: true })); e.click(); };
   return (async () => {
-    const out = { marco: window === top ? "principal" : "interno", url: location.href.slice(0, 160), titulo: document.title };
-    for (let i = 0; i < 60 && txt(document.body).length < 200; i++) await espera(500); // esperar a que cargue la ficha
-    await espera(3000);
-    out.letras = txt(document.body).length;
-    if (window === top && (/login|signin/i.test(location.href) || document.querySelector("input[type=password]"))) return { ...out, bloqueo: "la sesión de Lofty está cerrada" };
-    if (out.letras < 50) return out; // marco vacío
-    // bajar poco a poco para que carguen las secciones de abajo (Properties)
-    const cajas = [document.scrollingElement, ...todos().filter((e) => e.scrollHeight > e.clientHeight + 200 && /auto|scroll/.test(getComputedStyle(e).overflowY))].filter(Boolean);
-    for (const c of cajas.slice(0, 6)) { for (let y = 0; y <= c.scrollHeight; y += 500) { c.scrollTop = y; await espera(250); } }
+    const out = { fase: "ficha", url: location.href.slice(0, 140), pasos: [] };
+    for (let i = 0; i < 60 && txt(document.body).length < 200; i++) await espera(500);
+    await espera(2500);
+    if (/login|signin/i.test(location.href) || document.querySelector("input[type=password]")) return { ...out, bloqueo: "la sesión de Lofty está cerrada" };
+    const tab = hojas(/^properties(\s*\d+)?$/i)[0];
+    if (!tab) return { ...out, nota: "no encontré la pestaña Properties", pestanas: hojas(/^(overview|searches|transactions|documents|automations)(\s*\d+)?$/i).map(pinta) };
+    clic(tab); await espera(3500); out.pasos.push("clic en la pestaña Properties");
+    const palabras = String(calle || "").split(/\s+/).slice(0, 2).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+");
+    const dir = palabras ? hojas(new RegExp(palabras, "i"))[0] : null;
+    out.propiedades = hojas(/\b[A-Z]{2}\s+\d{5}\b/).slice(0, 6).map((e) => txt(e).slice(0, 90));
+    if (!dir) return { ...out, nota: "no encontré la casa del lead en Owned Properties" };
+    let tarjeta = dir; for (let k = 0; k < 6 && tarjeta.parentElement && txt(tarjeta.parentElement).length < 400; k++) tarjeta = tarjeta.parentElement;
+    out.tarjeta = { texto: txt(tarjeta).slice(0, 300), html: tarjeta.outerHTML.replace(/\s+/g, " ").replace(/ data-v-[a-z0-9]+(="")?/g, "").slice(0, 1800) };
+    // el botón "⋯": el último control chico de la tarjeta que no tiene texto (o cuyo texto son puntos)
+    const controles = [...tarjeta.querySelectorAll("button, [role=button], [class*=more], [class*=dropdown], [class*=ellipsis], [class*=dot], svg, i")].filter(visible).filter((e) => { const r = e.getBoundingClientRect(); return r.width <= 48 && r.height <= 48 && /^[.·…⋯]*$/.test(txt(e)); });
+    out.controles = controles.slice(0, 10).map(pinta);
+    const puntos = controles[controles.length - 1];
+    if (!puntos) return { ...out, nota: "no encontré el botón ⋯ de la casa" };
+    clic(puntos); await espera(1500); out.pasos.push("clic en ⋯");
+    let cma = hojas(/^send cma$/i)[0];
+    if (!cma) { puntos.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true })); await espera(1500); cma = hojas(/^send cma$/i)[0]; }
+    out.menu = hojas(/^(send cma|create transaction|edit|delete|cloud ?cma.*)$/i).map(pinta);
+    if (!cma) return { ...out, nota: "se abrió el ⋯ pero no vi “Send CMA”", conCma: hojas(/cma/i).map(pinta) };
+    // submenú: pasar el mouse por Send CMA y ver qué opciones salen
+    const antes = new Set(hojas(/.{2,40}/).map((e) => e));
+    const fila = cma.closest("li, [role=menuitem], [class*=item]") || cma;
+    for (const t of ["mouseenter", "mouseover", "mousemove"]) { fila.dispatchEvent(new MouseEvent(t, { bubbles: true })); cma.dispatchEvent(new MouseEvent(t, { bubbles: true })); }
+    await espera(1800);
+    const nuevos = hojas(/^.{2,40}$/).filter((e) => !antes.has(e) && e.closest("[class*=popper], [class*=dropdown], [class*=menu], [class*=popover], [role=menu]"));
+    out.submenu = nuevos.slice(0, 10).map(pinta);
+    const sinNube = nuevos.filter((e) => !/cloud/i.test(txt(e)));
+    if (nuevos.length && !sinNube.length) return { ...out, nota: "en el submenú solo aparece Cloud CMA: no di clic" };
+    if (sinNube.length > 1) return { ...out, nota: "el submenú tiene varias opciones y no sé cuál es: no di clic. Dime cuál escoges." };
+    clic(sinNube[0] || fila); out.pasos.push(`clic en ${sinNube[0] ? "“" + txt(sinNube[0]) + "” (submenú de Send CMA)" : "Send CMA"}`);
     await espera(1200);
-    const reCalle = calle ? new RegExp(calle.split(/\s+/).slice(0, 2).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+"), "i") : null;
-    out.pestanas = hojas(/^(engagement|profile|activity|timeline|properties|property|transactions?|insights?|details?|overview|tasks?|notes?)$/i).slice(0, 14).map(pinta);
-    out.conCma = hojas(/cma/i, false).slice(0, 15).map(pinta);
-    out.parecidos = hojas(/home valu|valuation|market report|send report|presentation/i, false).slice(0, 12).map(pinta);
-    out.titulosProperties = hojas(/^propert(y|ies)\b.{0,20}$/i, false).slice(0, 6).map(pinta);
-    const dir = reCalle ? hojas(reCalle, false)[0] : null;
-    if (dir) { // la tarjeta de la propiedad: subir hasta un contenedor razonable y describir lo que tiene
-      let t = dir; for (let k = 0; k < 6 && t.parentElement && txt(t.parentElement).length < 600; k++) t = t.parentElement;
-      t.scrollIntoView({ block: "center" }); await espera(800);
-      t.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true })); t.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })); await espera(1200); // algunos botones salen al pasar el mouse
-      out.tarjeta = { texto: txt(t).slice(0, 500), controles: [...t.querySelectorAll("button, a, [role=button], svg, i, img, [class*=icon], [class*=btn], [class*=more], [class*=menu]")].slice(0, 30).map((e) => pinta(e) + (e.getAttribute("title") || e.getAttribute("aria-label") ? ` [${e.getAttribute("title") || e.getAttribute("aria-label")}]` : "")),
-        html: t.outerHTML.replace(/\s+/g, " ").replace(/ data-v-[a-z0-9]+(="")?/g, "").slice(0, 2500) };
-      out.conCmaDespues = hojas(/cma/i, false).slice(0, 10).map(pinta);
-    } else out.tarjeta = "no encontré el domicilio en esta pantalla";
-    const cma = hojas(/^send cma$/i);
-    out.sendCma = cma.length; out.cloudCma = hojas(/cloud ?cma/i, false).length;
-    if (!cma.length) return { ...out, nota: "no encontré “Send CMA” visible; no di clic en nada" };
-    cma[0].scrollIntoView({ block: "center" }); await espera(600); cma[0].click(); await espera(7000);
-    const vent = todos().filter((e) => e.matches('[role=dialog], .el-dialog, .el-drawer, .modal, [class*="dialog"], [class*="modal"], [class*="popup"], [class*="drawer"]')).filter(visible).filter((e) => txt(e).length > 10).sort((a, b) => txt(a).length - txt(b).length)[0];
-    out.ventana = vent ? { clase: String(vent.className).slice(0, 120), texto: txt(vent).slice(0, 1500),
-      botones: [...vent.querySelectorAll("button, a, [role=button], input, textarea, select, [role=radio], [role=tab], label")].filter(visible).slice(0, 40).map((e) => pinta(e) + (e.placeholder ? ` [${e.placeholder}]` : "") + (e.value ? ` =${String(e.value).slice(0, 80)}` : "")) }
-      : { nota: "después del clic no apareció ninguna ventana", texto: txt(document.body).slice(-800) };
-    return out; // se deja la ventana abierta para que el jefe la vea; NO se da clic en ningún botón de enviar
+    return out;
+  })();
+}
+// Fase 2 (en el asistente "Create CMA Report"): anota la pantalla y avanza SOLO con "Next". Nunca da clic en enviar.
+function sondaAsistente() {
+  const espera = (ms) => new Promise((r) => setTimeout(r, ms));
+  const visible = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== "hidden"; };
+  const txt = (e) => (e.innerText || e.textContent || "").replace(/\s+/g, " ").trim();
+  const clase = (e) => String(e.className && e.className.baseVal !== undefined ? e.className.baseVal : e.className || "").slice(0, 60);
+  const foto = () => {
+    const botones = [...document.querySelectorAll("button, [role=button], a[class*=btn], [class*=button]")].filter(visible).filter((e) => txt(e) && txt(e).length < 40);
+    const paso = [...document.querySelectorAll("[class*=step], [class*=Step]")].filter(visible).map(txt).filter((t) => t && t.length < 30);
+    const vent = [...document.querySelectorAll('[role=dialog], .el-dialog, [class*="dialog"], [class*="modal"], [class*="drawer"]')].filter(visible).filter((e) => txt(e).length > 10).sort((a, b) => txt(a).length - txt(b).length)[0];
+    return { url: location.href.slice(0, 140), pasos: [...new Set(paso)].slice(0, 8), activo: [...document.querySelectorAll("[class*=active], [class*=current], [class*=process]")].filter(visible).map(txt).filter((t) => /^(\d\s*)?(subject|search|estimate|presentation)$/i.test(t)).slice(0, 3),
+      titulos: [...document.querySelectorAll("h1, h2, h3, [class*=title]")].filter(visible).map(txt).filter((t) => t && t.length < 60).slice(0, 12),
+      botones: [...new Set(botones.map((e) => `<${e.tagName.toLowerCase()} class="${clase(e)}"${e.disabled ? " APAGADO" : ""}> ${txt(e)}`))].slice(0, 30),
+      campos: [...document.querySelectorAll("input, textarea, select")].filter(visible).slice(0, 30).map((e) => { let c = e.parentElement, et = ""; for (let k = 0; k < 4 && c && !et; k++, c = c.parentElement) { const l = [...c.querySelectorAll("label, [class*=label]")].map(txt).find((t) => t && t.length < 40); et = l || ""; } return `${et || "?"} = "${String(e.value).slice(0, 60)}"${e.placeholder ? ` [${e.placeholder}]` : ""}${e.type ? ` (${e.type})` : ""}`; }),
+      ventana: vent ? { clase: clase(vent), texto: txt(vent).slice(0, 900) } : null, texto: txt(document.body).slice(0, 500) };
+  };
+  return (async () => {
+    for (let i = 0; i < 60 && !/create cma report|cma/i.test(txt(document.body)); i++) await espera(500);
+    await espera(5000);
+    const pantallas = [];
+    for (let n = 0; n < 6; n++) {
+      const f = foto(); pantallas.push(f);
+      const b = [...document.querySelectorAll("button, [role=button], a")].filter(visible);
+      const peligro = b.filter((e) => /send|text|sms|email|share|publish/i.test(txt(e)));
+      const sig = b.find((e) => /^(next|next step|continue|save (&|and) next|save & continue)$/i.test(txt(e)) && !e.disabled);
+      if (/has been published/i.test(txt(document.body))) {
+        // Pantalla final: "The CMA for … has been published". El SMS se abre con el ícono del globito de texto.
+        const chicos = [...document.querySelectorAll("button, [role=button], a, i, svg, span, div")].filter(visible).filter((e) => { const r = e.getBoundingClientRect(); return r.width >= 14 && r.width <= 64 && r.height >= 14 && r.height <= 64 && !txt(e); });
+        const desc = (e) => `<${e.tagName.toLowerCase()} class="${clase(e)}"${e.getAttribute("title") ? ` title="${e.getAttribute("title")}"` : ""}${e.getAttribute("aria-label") ? ` aria="${e.getAttribute("aria-label")}"` : ""}> ${(e.querySelector && e.querySelector("use") ? e.querySelector("use").getAttribute("href") || e.querySelector("use").getAttribute("xlink:href") : "") || ""}`;
+        f.publicado = true; f.iconos = [...new Set(chicos.map(desc))].slice(0, 40);
+        const globo = chicos.filter((e) => /text|sms|message|chat|msg/i.test(desc(e)) && !/email|mail/i.test(desc(e))).filter((e) => !chicos.some((o) => o !== e && e.contains(o) && /text|sms|message|chat|msg/i.test(desc(o))));
+        f.globitos = globo.map(desc).slice(0, 6);
+        if (globo.length) {
+          globo[0].scrollIntoView({ block: "center" }); for (const t of ["mousedown", "mouseup"]) globo[0].dispatchEvent(new MouseEvent(t, { bubbles: true })); globo[0].dispatchEvent(new MouseEvent("click", { bubbles: true })); await espera(4000);
+          const v = [...document.querySelectorAll('[role=dialog], .el-dialog, [class*="dialog"], [class*="modal"]')].filter(visible).filter((e) => /comparative market analysis/i.test(txt(e))).sort((a, b) => txt(a).length - txt(b).length)[0];
+          f.ventanaSms = v ? { clase: clase(v), texto: txt(v).slice(0, 700), mensaje: (v.querySelector("textarea") || {}).value || txt(v.querySelector("[contenteditable]") || document.createElement("i")),
+            campo: v.querySelector("textarea") ? "textarea" : v.querySelector("[contenteditable]") ? "contenteditable" : "?", botones: [...v.querySelectorAll("button, [role=button]")].filter(visible).map((e) => `<${e.tagName.toLowerCase()} class="${clase(e)}"> ${txt(e)}`), html: v.outerHTML.replace(/\s+/g, " ").replace(/ data-v-[a-z0-9]+(="")?/g, "").slice(0, 2500) }
+            : "di clic en el globito pero no se abrió la ventana COMPARATIVE MARKET ANALYSIS";
+        }
+        f.alto = "llegué a la pantalla final; NO di clic en Send (deja la ventana abierta: ciérrala con Cancel)"; break;
+      }
+      if (peligro.length) { f.alto = `aquí ya hay botones de mandar (${peligro.map(txt).slice(0, 5).join(" | ")}): me detengo sin tocar nada`; break; }
+      if (!sig) { f.alto = "no encontré un botón Next: me detengo"; break; }
+      f.clic = `clic en “${txt(sig)}”`; sig.scrollIntoView({ block: "center" }); sig.click(); await espera(7000);
+    }
+    return { fase: "asistente", pantallas };
   })();
 }
 async function probar() {
@@ -171,15 +229,26 @@ async function probar() {
       await sleep(300);
     }
     if (!lead) { decir("Cemi: no encontré un lead al que le toque CMA para hacer la prueba."); return; }
-    ver(`Prueba: abro la ficha de ${lead.firstName || ""} ${lead.lastName || ""} y doy clic en “Send CMA”. No mando nada…`);
+    ver(`Prueba con ${lead.firstName || ""} ${lead.lastName || ""}: Properties → ⋯ → Send CMA → asistente. No mando nada (tarda cerca de 1 minuto)…`);
     const t = await abrirPestana(`https://crm.lofty.com/admin/home/detail?leadId=${lead.leadId}&type=all`, "nuevos");
     await chrome.tabs.update(t.id, { active: true }).catch(() => {});
-    const rs = await chrome.scripting.executeScript({ target: { tabId: t.id, allFrames: true }, func: sondaEnPagina, args: [rev.domicilio.calle] });
-    const marcos = rs.map((x) => x && x.result).filter((x) => x && (x.letras >= 50 || x.bloqueo));
-    const diag = { version: chrome.runtime.getManifest().version, lead: String(lead.leadId), domicilio: rev.domicilio, bloqueo: (marcos.find((m) => m.bloqueo) || {}).bloqueo, marcos };
+    const antes = new Set((await chrome.tabs.query({})).map((x) => x.id));
+    const [r1] = await chrome.scripting.executeScript({ target: { tabId: t.id }, func: sondaFicha, args: [rev.domicilio.calle] });
+    const ficha = (r1 && r1.result) || { nota: "la ficha no contestó" };
+    const diag = { version: chrome.runtime.getManifest().version, lead: String(lead.leadId), domicilio: rev.domicilio, bloqueo: ficha.bloqueo, ficha, asistente: [] };
+    if (!ficha.bloqueo && !ficha.nota) {
+      await sleep(6000);
+      const nueva = (await chrome.tabs.query({})).find((x) => !antes.has(x.id) && /lofty/i.test(x.url || x.pendingUrl || "")); // por si el asistente abre en otra pestaña
+      const tid = nueva ? nueva.id : t.id; diag.asistenteEnPestanaNueva = !!nueva;
+      if (nueva) await chrome.tabs.update(tid, { active: true }).catch(() => {});
+      for (let v = 0; v < 4; v++) { // si la página se recarga entre pasos, se vuelve a mirar desde donde quedó
+        try { const [r2] = await chrome.scripting.executeScript({ target: { tabId: tid }, func: sondaAsistente }); if (r2 && r2.result) { diag.asistente.push(...r2.result.pantallas); break; } }
+        catch (e) { diag.asistente.push({ recarga: e.message }); await sleep(5000); }
+      }
+    }
     $("diag").textContent = JSON.stringify(diag, null, 2); $("diagCaja").hidden = false;
     await chrome.storage.local.set({ cmDiag: { t: Date.now(), ...diag } });
-    decir(diag.bloqueo ? `Cemi (prueba): ${diag.bloqueo}. Abre Lofty en Brave con la cuenta correcta y vuelve a probar.` : `Cemi (prueba): listo, no mandé nada. Copia lo que vi (botón “Copiar”) y pásaselo a Claude para terminar el último paso. Dejé la ficha abierta para que cierres la ventana del CMA.`, diag.bloqueo ? "error" : undefined);
+    decir(diag.bloqueo ? `Cemi (prueba): ${diag.bloqueo}. Abre Lofty en Brave con la cuenta correcta y vuelve a probar.` : `Cemi (prueba): listo, no mandé nada${ficha.nota ? ` (${ficha.nota})` : ""}. Copia lo que vi (botón “Copiar”) y pásaselo a Claude. Dejé la pestaña abierta: ciérrala sin mandar.`, diag.bloqueo ? "error" : undefined);
   } catch (e) { decir(`Cemi (prueba): no pude hacer la prueba: ${e.message}`, "error"); }
   finally { $("probar").disabled = false; }
 }

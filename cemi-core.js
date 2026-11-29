@@ -55,13 +55,23 @@
 
   // El SMS que se manda (decisión del jefe, 29-nov-2026): UN solo SMS por lead, el mismo que salió el 23-nov desde Lofty:
   // el texto de abajo + el enlace del reporte que genera Lofty. Sin SMS de presentación aparte.
+  // Costos del CMA (decisión del jefe): en el paso "Estimate" todo lo de "Estimated Selling Cost" va en 0
+  // (Seller Commission, Buyer Compensation, Title, Escrow, Property Tax, HOA, Mortgage Payoff, Misc.): "Estimated Seller Cost" debe quedar en $0.
+  const COSTOS_EN_CERO = true;
   const TEXTO = "Hi! click on the link for your home value";
   const RE_ENLACE = /lofty\.com\/api\/cma\/report\//i;
   // ¿salió el SMS del CMA (con su enlace) después de t0? Un SMS de salida SIN el enlace del CMA no cuenta.
   const salioCma = (textos = [], t0) => textos.some((x) => !/^in/i.test(String(x.direction || "")) && tiempo(x.textTime || x.communicationTime || x.createTime) >= t0 - 60e3 && RE_ENLACE.test(String(x.textContent || "")));
-  // El texto que Lofty propone en la ventana debe ser ESTE (sin contar el enlace); si no, no se manda
+  // Lofty propone un texto largo (2 SMS). Cemi lo cambia por el corto, conservando el enlace que generó Lofty.
+  // Devuelve "" si en lo que propone Lofty no viene exactamente UN enlace del CMA (entonces ese lead se omite).
+  function armarSms(deLofty) {
+    const enlaces = String(deLofty || "").match(/https?:\/\/\S*lofty\.com\/api\/cma\/report\/\S+/gi) || [];
+    return enlaces.length === 1 ? `${TEXTO}\n${enlaces[0]}` : "";
+  }
   const textoOk = (t) => norm(String(t || "").replace(/https?:\/\/\S+/g, "")) === norm(TEXTO);
+  // El "To:" de la ventana debe ser un teléfono del lead (mismos 10 dígitos)
+  const paraOk = (para, phones = []) => { const d = String(para || "").replace(/\D/g, "").slice(-10); return d.length === 10 && phones.some((p) => String(p || "").replace(/\D/g, "").slice(-10) === d); };
 
-  g.CEMI_CORE = { ultimoToque, ordenar, domicilio, revisar, resumen, grupoDe, salioSms, salioCma, textoOk, TEXTO, GRUPO, DIA };
+  g.CEMI_CORE = { ultimoToque, ordenar, domicilio, revisar, resumen, grupoDe, salioSms, salioCma, textoOk, armarSms, paraOk, TEXTO, COSTOS_EN_CERO, GRUPO, DIA };
   if (typeof module !== "undefined") module.exports = g.CEMI_CORE;
 })(globalThis);
