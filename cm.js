@@ -173,9 +173,19 @@ function sondaFicha(calle) {
     const buena = ops.filter((e) => /^send cma$/i.test(txt(e)));
     if (buena.length !== 1) return { ...out, nota: ops.some((e) => /cloud/i.test(txt(e))) ? "en el menú no está “Send CMA” (solo Cloud CMA u otras): no di clic" : "no encontré la opción “Send CMA”: no di clic" };
     clic(buena[0].closest("li, [class*=select-item]") || buena[0]); out.pasos.push("clic en la opción “Send CMA”");
-    await espera(1200);
+    await espera(5000);
+    out.despues = { url: location.href.slice(0, 160), dice: /create cma report/i.test(txt(document.body)) ? "ya dice Create CMA Report en esta pestaña" : "", menuSigueAbierto: [...document.querySelectorAll(".lead-property-action-dropdown-box")].some(visible),
+      abre: document.documentElement.dataset.cemiAbre || "" };
     return out;
   })();
+}
+// Corre en el "mundo" de la página: anota si Lofty intenta abrir otra pestaña (window.open) y si el navegador la bloqueó.
+function vigilaAbrir() {
+  if (window.__cemiAbre) return; window.__cemiAbre = true;
+  const orig = window.open;
+  window.open = function (u, ...r) { let w = null, err = ""; try { w = orig.call(window, u, ...r); } catch (e) { err = String(e); }
+    try { const l = JSON.parse(document.documentElement.dataset.cemiAbre || "[]"); l.push({ url: String(u || ""), bloqueada: !w, err }); document.documentElement.dataset.cemiAbre = JSON.stringify(l); } catch (e) {}
+    return w; };
 }
 // Fase 2 (en el asistente "Create CMA Report"): anota la pantalla y avanza SOLO con "Next". Nunca da clic en enviar.
 function sondaAsistente() {
@@ -184,7 +194,7 @@ function sondaAsistente() {
   const txt = (e) => (e.innerText || e.textContent || "").replace(/\s+/g, " ").trim();
   const clase = (e) => String(e.className && e.className.baseVal !== undefined ? e.className.baseVal : e.className || "").slice(0, 60);
   const foto = () => {
-    const botones = [...document.querySelectorAll("button, [role=button], a[class*=btn], [class*=button]")].filter(visible).filter((e) => txt(e) && txt(e).length < 40);
+    const botones = [...document.querySelectorAll("button, [role=button], a[class*=btn], [class*=button], [class*=btn]")].filter(visible).filter((e) => !e.closest("nav, aside, header, [class*=nav-], [class*=sidebar], [class*=side-menu], [class*=top-bar]")).filter((e) => txt(e) && txt(e).length < 40);
     const paso = [...document.querySelectorAll("[class*=step], [class*=Step]")].filter(visible).map(txt).filter((t) => t && t.length < 30);
     const vent = [...document.querySelectorAll('[role=dialog], .el-dialog, [class*="dialog"], [class*="modal"], [class*="drawer"]')].filter(visible).filter((e) => txt(e).length > 10).sort((a, b) => txt(a).length - txt(b).length)[0];
     return { url: location.href.slice(0, 140), pasos: [...new Set(paso)].slice(0, 8), activo: [...document.querySelectorAll("[class*=active], [class*=current], [class*=process]")].filter(visible).map(txt).filter((t) => /^(\d\s*)?(subject|search|estimate|presentation)$/i.test(t)).slice(0, 3),
@@ -194,12 +204,15 @@ function sondaAsistente() {
       ventana: vent ? { clase: clase(vent), texto: txt(vent).slice(0, 900) } : null, texto: txt(document.body).slice(0, 500) };
   };
   return (async () => {
-    for (let i = 0; i < 60 && !/create cma report|cma/i.test(txt(document.body)); i++) await espera(500);
+    const esAsistente = () => /create cma report|has been published/i.test(txt(document.body));
+    for (let i = 0; i < 60 && !esAsistente(); i++) await espera(500);
+    if (!esAsistente()) return { fase: "asistente", pantallas: [{ noEsElAsistente: true, url: location.href.slice(0, 160), titulo: document.title, texto: txt(document.body).slice(0, 300) }] };
     await espera(5000);
+    const fueraDelMenu = (e) => !e.closest("nav, aside, header, [class*=nav-], [class*=sidebar], [class*=side-menu], [class*=top-bar]");
     const pantallas = [];
     for (let n = 0; n < 6; n++) {
       const f = foto(); pantallas.push(f);
-      const b = [...document.querySelectorAll("button, [role=button], a")].filter(visible);
+      const b = [...document.querySelectorAll("button, [role=button], a, [class*=btn]")].filter(visible).filter(fueraDelMenu).filter((e) => txt(e) && txt(e).length < 40);
       const peligro = b.filter((e) => /send|text|sms|email|share|publish/i.test(txt(e)));
       const sig = b.find((e) => /^(next|next step|continue|save (&|and) next|save & continue)$/i.test(txt(e)) && !e.disabled);
       if (/has been published/i.test(txt(document.body))) {
@@ -241,12 +254,19 @@ async function probar() {
     const t = await abrirPestana(`https://crm.lofty.com/admin/home/detail?leadId=${lead.leadId}&type=all`, "nuevos");
     await chrome.tabs.update(t.id, { active: true }).catch(() => {});
     const antes = new Set((await chrome.tabs.query({})).map((x) => x.id));
+    await chrome.scripting.executeScript({ target: { tabId: t.id }, world: "MAIN", func: vigilaAbrir }).catch(() => {});
     const [r1] = await chrome.scripting.executeScript({ target: { tabId: t.id }, func: sondaFicha, args: [rev.domicilio.calle] });
     const ficha = (r1 && r1.result) || { nota: "la ficha no contestó" };
     const diag = { version: chrome.runtime.getManifest().version, lead: String(lead.leadId), domicilio: rev.domicilio, bloqueo: ficha.bloqueo, ficha, asistente: [] };
     if (!ficha.bloqueo && !ficha.nota) {
-      await sleep(6000);
-      const nueva = (await chrome.tabs.query({})).find((x) => !antes.has(x.id) && /lofty/i.test(x.url || x.pendingUrl || "")); // por si el asistente abre en otra pestaña
+      // El asistente puede abrir en OTRA pestaña. Se espera hasta 20 s; si el navegador bloqueó la ventana (el clic lo dio un robot),
+      // se abre aquí mismo la dirección que Lofty pidió.
+      let nueva = null;
+      for (let k = 0; k < 20 && !nueva; k++) { await sleep(1000); nueva = (await chrome.tabs.query({})).find((x) => !antes.has(x.id)); }
+      let pedidas = []; try { pedidas = JSON.parse((ficha.despues || {}).abre || "[]"); } catch (e) {}
+      const bloqueada = pedidas.find((x) => x.bloqueada && x.url);
+      diag.pestanas = { nueva: nueva ? (nueva.url || nueva.pendingUrl || "(sin dirección todavía)").slice(0, 160) : "", pedidasPorLofty: pedidas };
+      if (!nueva && bloqueada) { nueva = await chrome.tabs.create({ url: new URL(bloqueada.url, "https://crm.lofty.com/").href, windowId: t.windowId, active: true }); diag.pestanas.abiertaPorCemi = true; await sleep(4000); }
       const tid = nueva ? nueva.id : t.id; diag.asistenteEnPestanaNueva = !!nueva;
       if (nueva) await chrome.tabs.update(tid, { active: true }).catch(() => {});
       for (let v = 0; v < 4; v++) { // si la página se recarga entre pasos, se vuelve a mirar desde donde quedó
