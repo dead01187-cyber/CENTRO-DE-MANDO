@@ -72,6 +72,9 @@
   // El "To:" de la ventana debe ser un teléfono del lead (mismos 10 dígitos)
   const paraOk = (para, phones = []) => { const d = String(para || "").replace(/\D/g, "").slice(-10); return d.length === 10 && phones.some((p) => String(p || "").replace(/\D/g, "").slice(-10) === d); };
 
-  g.CEMI_CORE = { ultimoToque, ordenar, domicilio, revisar, resumen, grupoDe, salioSms, salioCma, textoOk, armarSms, paraOk, TEXTO, COSTOS_EN_CERO, GRUPO, DIA };
+  // En la ventana del SMS Lofty avisa si el teléfono no sirve ("This number is a Bad Number. Please select a different number…")
+  const numeroMalo = (textoVentana) => /bad number|select a different number|invalid number|cannot (be )?text|opted out|unsubscribed/i.test(String(textoVentana || ""));
+
+  g.CEMI_CORE = { ultimoToque, ordenar, domicilio, revisar, resumen, grupoDe, salioSms, salioCma, textoOk, armarSms, paraOk, numeroMalo, TEXTO, COSTOS_EN_CERO, GRUPO, DIA };
   if (typeof module !== "undefined") module.exports = g.CEMI_CORE;
 })(globalThis);

@@ -194,7 +194,7 @@ function sondaAsistente() {
   const txt = (e) => (e.innerText || e.textContent || "").replace(/\s+/g, " ").trim();
   const clase = (e) => String(e.className && e.className.baseVal !== undefined ? e.className.baseVal : e.className || "").slice(0, 60);
   const foto = () => {
-    const botones = [...document.querySelectorAll("button, [role=button], a[class*=btn], [class*=button], [class*=btn]")].filter(visible).filter((e) => !e.closest("nav, aside, header, [class*=nav-], [class*=sidebar], [class*=side-menu], [class*=top-bar]")).filter((e) => txt(e) && txt(e).length < 40);
+    const botones = [...document.querySelectorAll("button, [role=button], a[class*=btn], [class*=button], [class*=btn]")].filter(visible).filter((e) => !e.closest(".search-modal-backdrop, [class*=inbox-panel], [class*=quickbar], [class*=referral-card]") && !/nav-section-title|banner-cta|ask-lofty|collapse-btn|sm-kbd/.test(clase(e))).filter((e) => txt(e) && txt(e).length < 40);
     const paso = [...document.querySelectorAll("[class*=step], [class*=Step]")].filter(visible).map(txt).filter((t) => t && t.length < 30);
     const vent = [...document.querySelectorAll('[role=dialog], .el-dialog, [class*="dialog"], [class*="modal"], [class*="drawer"]')].filter(visible).filter((e) => txt(e).length > 10).sort((a, b) => txt(a).length - txt(b).length)[0];
     return { url: location.href.slice(0, 140), pasos: [...new Set(paso)].slice(0, 8), activo: [...document.querySelectorAll("[class*=active], [class*=current], [class*=process]")].filter(visible).map(txt).filter((t) => /^(\d\s*)?(subject|search|estimate|presentation)$/i.test(t)).slice(0, 3),
@@ -208,7 +208,7 @@ function sondaAsistente() {
     for (let i = 0; i < 60 && !esAsistente(); i++) await espera(500);
     if (!esAsistente()) return { fase: "asistente", pantallas: [{ noEsElAsistente: true, url: location.href.slice(0, 160), titulo: document.title, texto: txt(document.body).slice(0, 300) }] };
     await espera(5000);
-    const fueraDelMenu = (e) => !e.closest("nav, aside, header, [class*=nav-], [class*=sidebar], [class*=side-menu], [class*=top-bar]");
+    const fueraDelMenu = (e) => !e.closest(".search-modal-backdrop, [class*=inbox-panel], [class*=quickbar], [class*=referral-card]") && !/nav-section-title|banner-cta|ask-lofty|collapse-btn|sm-kbd/.test(clase(e));
     const pantallas = [];
     for (let n = 0; n < 6; n++) {
       const f = foto(); pantallas.push(f);
@@ -245,25 +245,36 @@ function sondaAsistente() {
             if (cancelar) { cancelar.click(); await espera(1500); f.ventanaSms.cerrada = "con Cancel"; }
           } else f.ventanaSms = "di clic en el globito (y en sus contenedores) pero no se abrió la ventana COMPARATIVE MARKET ANALYSIS";
         }
-        // Paso "Estimate": ahí están los costos que el jefe quiere en 0. Solo se MIRA (valores por defecto y botones).
-        if (!tituloSms()) {
-          const pasoEst = [...document.querySelectorAll("*")].filter(visible).filter((e) => /^(3\s*)?estimate$/i.test(txt(e))).sort((a, b) => txt(b).length - txt(a).length)[0];
-          f.botonesPublicado = [...document.querySelectorAll("button, [role=button], [class*=btn]")].filter(visible).filter(fueraDelMenu).filter((e) => txt(e) && txt(e).length < 30).map((e) => `<${e.tagName.toLowerCase()} class="${clase(e)}"> ${txt(e)}`).slice(0, 15);
-          if (pasoEst) {
-            pasoEst.click(); await espera(7000);
-            const cont = [...document.querySelectorAll("*")].filter(visible).find((e) => /^estimated selling cost$/i.test(txt(e)));
-            let caja = cont; for (let k = 0; k < 5 && caja && caja.parentElement && caja.querySelectorAll("input").length < 4; k++) caja = caja.parentElement;
-            f.estimate = { url: location.href.slice(0, 160), llegue: !!cont, pantalla: foto(), costosHtml: caja ? limpio(caja, 6000) : "",
-              botones: [...document.querySelectorAll("button, [role=button], [class*=btn]")].filter(visible).filter(fueraDelMenu).filter((e) => txt(e) && txt(e).length < 30).map((e) => `<${e.tagName.toLowerCase()} class="${clase(e)}"> ${txt(e)}`).slice(0, 20) };
-          } else f.estimate = "no encontré el paso “3 Estimate” para darle clic";
-        }
-        f.alto = "llegué a la pantalla final y miré el paso Estimate; NO di clic en Send ni cambié ningún valor"; break;
+        f.botonesPublicado = [...document.querySelectorAll("button, [role=button], [class*=btn]")].filter(visible).filter(fueraDelMenu).filter((e) => txt(e) && txt(e).length < 30).map((e) => `<${e.tagName.toLowerCase()} class="${clase(e)}"> ${txt(e)}`).slice(0, 15);
+        f.alto = "llegué a la pantalla final; NO di clic en Send"; break;
       }
       if (peligro.length) { f.alto = `aquí ya hay botones de mandar (${peligro.map(txt).slice(0, 5).join(" | ")}): me detengo sin tocar nada`; break; }
       if (!sig) { f.alto = "no encontré un botón Next: me detengo"; break; }
       f.clic = `clic en “${txt(sig)}”`; sig.scrollIntoView({ block: "center" }); sig.click(); await espera(7000);
     }
     return { fase: "asistente", pantallas };
+  })();
+}
+// Fase 3: el paso "Estimate" del mismo CMA (se entra por su dirección: …/cma/guide/stepN?id=…). Solo MIRA.
+function sondaEstimate() {
+  const espera = (ms) => new Promise((r) => setTimeout(r, ms));
+  const visible = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== "hidden"; };
+  const txt = (e) => (e.innerText || e.textContent || "").replace(/\s+/g, " ").trim();
+  const clase = (e) => String(e.className && e.className.baseVal !== undefined ? e.className.baseVal : e.className || "").slice(0, 70);
+  const limpio = (e, n) => e.outerHTML.replace(/\s+/g, " ").replace(/ data-v-[a-z0-9]+(="")?/g, "").replace(/ data-(dark-mod|placement|max-width|max-height|font-size|offset|show-tip|delay|is-show|manual|extra-class|wrapper-max-width)="[^"]*"/g, "").replace(/ style="[^"]*"/g, "").slice(0, n);
+  return (async () => {
+    for (let i = 0; i < 50 && !/create cma report/i.test(txt(document.body)); i++) await espera(500);
+    await espera(6000);
+    const tit = [...document.querySelectorAll("*")].filter(visible).find((e) => /^estimated selling cost$/i.test(txt(e)));
+    let caja = tit; for (let k = 0; k < 6 && caja && caja.parentElement && caja.querySelectorAll("input").length < 4; k++) caja = caja.parentElement;
+    const zona = [...document.querySelectorAll("*")].filter(visible).find((e) => /^create cma report$/i.test(txt(e)));
+    let raiz = zona; for (let k = 0; k < 6 && raiz && raiz.parentElement && raiz.querySelectorAll("button, [class*=btn]").length < 2; k++) raiz = raiz.parentElement;
+    const bots = [...(raiz || document).querySelectorAll("button, [role=button], [class*=btn]")].filter(visible).filter((e) => txt(e) && txt(e).length < 30 && !/nav-section-title|banner-cta|ask-lofty/.test(clase(e)));
+    return { url: location.href.slice(0, 160), esEstimate: !!tit, titulos: [...document.querySelectorAll("h1, h2, h3, [class*=title]")].filter(visible).map(txt).filter((t) => t && t.length < 50 && !/^(copilots|crm|sales|content studio|marketing|automation|website|reporting|jump to)$/i.test(t)).slice(0, 12),
+      campos: [...(caja || document).querySelectorAll("input, textarea")].filter(visible).slice(0, 30).map((e) => { let c = e.parentElement, et = ""; for (let k = 0; k < 5 && c && !et; k++, c = c.parentElement) { const l = [...c.querySelectorAll("label, [class*=label], [class*=title]")].map(txt).find((t) => t && t.length < 40); et = l || ""; } return `${et || "?"} = "${String(e.value).slice(0, 40)}"${e.placeholder ? ` [${e.placeholder}]` : ""} <${e.tagName.toLowerCase()} class="${clase(e)}">`; }),
+      netSheets: [...document.querySelectorAll("*")].filter(visible).filter((e) => /^estimated seller cost\b/i.test(txt(e)) && txt(e).length < 60).map(txt).slice(0, 2),
+      botones: [...new Set(bots.map((e) => `<${e.tagName.toLowerCase()} class="${clase(e)}"${e.disabled ? " APAGADO" : ""}> ${txt(e)}`))].slice(0, 20),
+      costosHtml: caja ? limpio(caja, 7000) : "", pieHtml: bots.length ? limpio(bots[bots.length - 1].parentElement, 900) : "" };
   })();
 }
 async function probar() {
@@ -300,6 +311,14 @@ async function probar() {
       for (let v = 0; v < 4; v++) { // si la página se recarga entre pasos, se vuelve a mirar desde donde quedó
         try { const [r2] = await chrome.scripting.executeScript({ target: { tabId: tid }, func: sondaAsistente }); if (r2 && r2.result) { diag.asistente.push(...r2.result.pantallas); break; } }
         catch (e) { diag.asistente.push({ recarga: e.message }); await sleep(5000); }
+      }
+      // Paso Estimate (costos en 0): se entra por dirección. Se prueba step3 y, si no es, step4 y step2.
+      const cmaUrl = (await chrome.tabs.get(tid).catch(() => ({}))).url || "", m = cmaUrl.match(/^(.*\/cma\/guide\/)step\d+(\?id=[^&#]+)/);
+      diag.estimate = [];
+      if (m) for (const n of [3, 4, 2]) {
+        await chrome.tabs.update(tid, { url: `${m[1]}step${n}${m[2]}` }); await sleep(4000);
+        try { const [r3] = await chrome.scripting.executeScript({ target: { tabId: tid }, func: sondaEstimate }); const e = (r3 && r3.result) || {}; diag.estimate.push({ paso: n, ...e }); if (e.esEstimate) break; }
+        catch (e) { diag.estimate.push({ paso: n, error: e.message }); }
       }
     }
     $("diag").textContent = JSON.stringify(diag, null, 2); $("diagCaja").hidden = false;

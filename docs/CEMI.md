@@ -25,6 +25,10 @@ del CMA; si no, omite ese lead. Un envío solo cuenta como hecho si en el histor
 - La opción "Send CMA" del menú **crea y publica el CMA sola** y abre en otra pestaña
   `/admin/home/cma/guide/step5?id=…` ("The CMA for … has been published"). No pasa por Subject/Search/Estimate.
 - Brave **bloquea** esa pestaña porque el clic lo da un robot. Cemi anota la dirección que pidió Lofty y la abre él.
+- Ventana del SMS: `.pop-container` con título "Comparative Market Analysis"; el mensaje es un cuadro editable
+  (`.chime-input.textarea`), el destinatario está en `.send-to` y los botones son `button.chime-btn.primary` (Send) y
+  `button.chime-btn.invisible` (Cancel).
+- Si Lofty avisa **"This number is a Bad Number"** en esa ventana, Cemi omite ese lead (no escoge otro número por su cuenta).
 - Para dejar los costos en 0 hay que entrar al paso **3 Estimate** de ese mismo CMA y volver a publicar.
 
 ## Estado: falta el último paso
