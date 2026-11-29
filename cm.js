@@ -168,10 +168,11 @@ function sondaFicha(calle) {
     const ops = opciones();
     out.submenu = ops.map(pinta); out.selectorHtml = limpio(sel).slice(0, 3000);
     if (!ops.length) return { ...out, nota: "abrí Send CMA pero no vi sus opciones: no di clic en nada más" };
-    const sinNube = ops.filter((e) => !/cloud/i.test(txt(e)));
-    if (!sinNube.length) return { ...out, nota: "en Send CMA solo aparece Cloud CMA: no di clic" };
-    if (sinNube.length > 1) return { ...out, nota: "Send CMA tiene varias opciones y no sé cuál es: no di clic. Dime cuál escoges." };
-    clic(sinNube[0]); out.pasos.push(`clic en “${txt(sinNube[0])}” (opción de Send CMA)`);
+    // Opciones reales (29-nov-2026): "Send CMA", "Send Listing Presentation" y "Cloud CMA" (.com-select-item-text).
+    // Solo vale la que dice exactamente "Send CMA". Si no está (o solo hay Cloud CMA), ese lead se omite.
+    const buena = ops.filter((e) => /^send cma$/i.test(txt(e)));
+    if (buena.length !== 1) return { ...out, nota: ops.some((e) => /cloud/i.test(txt(e))) ? "en el menú no está “Send CMA” (solo Cloud CMA u otras): no di clic" : "no encontré la opción “Send CMA”: no di clic" };
+    clic(buena[0].closest("li, [class*=select-item]") || buena[0]); out.pasos.push("clic en la opción “Send CMA”");
     await espera(1200);
     return out;
   })();
