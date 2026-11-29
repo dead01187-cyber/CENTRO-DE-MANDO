@@ -53,6 +53,15 @@
   // ¿salió un SMS a este lead después de t0? (una sola revisión del historial)
   const salioSms = (textos = [], t0) => textos.some((x) => !/^in/i.test(String(x.direction || x.direccion || "")) && (tiempo(x.textTime || x.communicationTime || x.createTime) || x.t || 0) >= t0 - 60e3);
 
-  g.CEMI_CORE = { ultimoToque, ordenar, domicilio, revisar, resumen, grupoDe, salioSms, GRUPO, DIA };
+  // El SMS que se manda (decisión del jefe, 29-nov-2026): UN solo SMS por lead, el mismo que salió el 23-nov desde Lofty:
+  // el texto de abajo + el enlace del reporte que genera Lofty. Sin SMS de presentación aparte.
+  const TEXTO = "Hi! click on the link for your home value";
+  const RE_ENLACE = /lofty\.com\/api\/cma\/report\//i;
+  // ¿salió el SMS del CMA (con su enlace) después de t0? Un SMS de salida SIN el enlace del CMA no cuenta.
+  const salioCma = (textos = [], t0) => textos.some((x) => !/^in/i.test(String(x.direction || "")) && tiempo(x.textTime || x.communicationTime || x.createTime) >= t0 - 60e3 && RE_ENLACE.test(String(x.textContent || "")));
+  // El texto que Lofty propone en la ventana debe ser ESTE (sin contar el enlace); si no, no se manda
+  const textoOk = (t) => norm(String(t || "").replace(/https?:\/\/\S+/g, "")) === norm(TEXTO);
+
+  g.CEMI_CORE = { ultimoToque, ordenar, domicilio, revisar, resumen, grupoDe, salioSms, salioCma, textoOk, TEXTO, GRUPO, DIA };
   if (typeof module !== "undefined") module.exports = g.CEMI_CORE;
 })(globalThis);

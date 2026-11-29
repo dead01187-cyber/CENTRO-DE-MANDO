@@ -45,6 +45,16 @@ test("resumen, grupos de 20 y revisión del historial", () => {
   assert.ok(K.salioSms(tx, AHORA)); assert.ok(!K.salioSms(tx, AHORA + 10 * 60e3)); assert.ok(!K.salioSms([tx[1]], AHORA));
 });
 
+test("el SMS es uno solo: el texto de Lofty + el enlace del CMA; sin el enlace no cuenta como enviado", () => {
+  assert.equal(K.TEXTO, "Hi! click on the link for your home value");
+  const cma = { direction: "Outbound", textTime: "2026-01-15T18:00:30GMT", textContent: "Hi! click on the link for your home value\nhttps://crm.lofty.com/api/cma/report/url/encrypt?path=aiQK" };
+  assert.ok(K.salioCma([cma], AHORA));
+  assert.ok(!K.salioCma([{ ...cma, textContent: "Hi Russell, Dan with RRE. I'm sending an updated market value report." }], AHORA), "otro SMS de salida no confirma el CMA");
+  assert.ok(!K.salioCma([{ ...cma, direction: "Inbound" }], AHORA)); assert.ok(!K.salioCma([cma], AHORA + 3600e3));
+  assert.ok(K.textoOk("Hi! click on the link for your home value https://crm.lofty.com/api/cma/report/url/encrypt?path=x"));
+  assert.ok(K.textoOk("  hi! Click on the link for your home value ")); assert.ok(!K.textoOk("Hi Russell, here is your report"));
+});
+
 test("Cemi está en el registro y en el Mando; sin calibrar NO manda (el paso final devuelve bloqueo)", () => {
   const r = REG.ROBOTS.cm;
   assert.equal(r.nombre, "Cemi"); assert.equal(r.supervisor, "GROW"); assert.ok(r.permisos.includes("envia_sms"));

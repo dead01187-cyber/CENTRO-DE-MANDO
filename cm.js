@@ -10,6 +10,8 @@
 // · Solo se detiene TODO por un bloqueo general (sesión de Lofty cerrada, navegador sin responder, Lofty no contesta):
 //   avisa en la bitácora y en la notificación de la extensión dónde se quedó y qué falta. Al volver a "Empezar" retoma ahí.
 // · Fuera de horario (8–21 California, política de SMS) espera y sigue solo al abrir el horario.
+// EL SMS: uno solo por lead, el de Lofty: "Hi! click on the link for your home value" + el enlace del reporte (CEMI_CORE.TEXTO).
+//   Sin SMS de presentación. Si la ventana de Lofty propone otro texto, ese lead se omite (CEMI_CORE.textoOk).
 // PASO FINAL ("Send CMA" en la pantalla de Lofty): está en enviarEnLofty(). Hasta que se calibre con la prueba de 1 lead,
 // devuelve "bloqueo" y el botón Empezar queda apagado: Cemi NO improvisa clics.
 // =====================================================================
@@ -47,6 +49,7 @@ async function cargar() {
   const st = await chrome.storage.local.get(["cmConfig", "cmCola", "cmRegistro", "txKey", "t2Key"]);
   cfg = { ...cfg, ...(st.cmConfig || {}) }; cola = st.cmCola || cola; registro = st.cmRegistro || {};
   $("etapa").value = cfg.etapa; $("cuenta").value = cfg.cuenta; $("dias").value = cfg.dias; $("auto").checked = !!cfg.auto;
+  $("smsTxt").textContent = `${K.TEXTO}\n[enlace al CMA de su casa, lo pone Lofty]`;
   $("cuentaTxt").textContent = st[cfg.cuenta] ? "Cuenta conectada. Ojo: Brave debe tener abierta la sesión de Lofty de ESTA misma cuenta." : "Falta la API key de esa cuenta (ponla en la pestaña de Texi o de Texi 2).";
   pintar();
 }
@@ -191,7 +194,7 @@ async function correr() {
       if (i && i % K.GRUPO === 0) window.svLog && svLog(`Cemi: grupo ${K.grupoDe(i - 1)} terminado (${i} de ${cola.ids.length}). Sigo con el siguiente.`);
       // quedó a medias en una corrida anterior: se revisa el historial UNA vez y nunca se reenvía
       if (previo && previo.estado === "enviando") {
-        let salio = false; try { salio = K.salioSms(await historial(id), previo.t); } catch (e) {}
+        let salio = false; try { salio = K.salioCma(await historial(id), previo.t); } catch (e) {}
         await anotar(id, salio ? "enviado" : "incierto", salio ? "confirmado en el historial" : "se interrumpió a medio envío y no pude confirmar en el historial; no lo repito");
         salio ? enviados++ : inciertos++; continue;
       }
@@ -212,9 +215,9 @@ async function correr() {
         if (r.estado === "omitido") { await anotar(id, "omitido", r.motivo); omitidos++; }
         else {
           // enviado o incierto: una sola revisión del historial
-          let salio = false; try { await sleep(r.esperaMs == null ? 4000 : r.esperaMs); salio = K.salioSms(await historial(id), t0); } catch (e) {}
+          let salio = false; try { await sleep(r.esperaMs == null ? 4000 : r.esperaMs); salio = K.salioCma(await historial(id), t0); } catch (e) {}
           if (salio) { await anotar(id, "enviado", `CMA de ${rev.domicilio.calle}`); enviados++; await Cerebro.anotar({ leadId: id, canal: "sms", robot: NOMBRE, tel: (lead.phones || [])[0] || "" }); }
-          else { await anotar(id, "incierto", (r.motivo || "Lofty no mostró el SMS en el historial") + "; no lo repito"); inciertos++; }
+          else { await anotar(id, "incierto", (r.motivo || "no vi el SMS con el enlace del CMA en el historial") + "; no lo repito"); inciertos++; }
           const ms = window.Cemi.pausaMs(); for (let t = 0; t < ms && !parar; t += 500) await sleep(Math.min(500, ms - t)); // ritmo humano
         }
       } catch (e) {

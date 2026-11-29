@@ -3,6 +3,15 @@
 Cemi le manda el CMA por SMS a **todos los leads de la etapa Warm, una vez cada mes**, con el botón **Send CMA**
 de la ficha del lead en Lofty.
 
+## El SMS que manda
+Uno solo por lead, el mismo que salió de tu Lofty el 23 de noviembre:
+
+> Hi! click on the link for your home value
+> (enlace al CMA de su casa, lo pone Lofty)
+
+Sin SMS de presentación aparte. Si la ventana de Lofty propone otro texto, Cemi omite ese lead. Un envío solo cuenta
+como hecho si en el historial aparece un SMS de salida **con el enlace del CMA**.
+
 ## Estado: falta el último paso
 Todo el motor está hecho y probado **menos los clics dentro de Lofty** después de "Send CMA". No se pueden escribir
 sin ver tu pantalla, y la regla es no improvisar. Por eso:

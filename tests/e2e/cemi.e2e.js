@@ -23,7 +23,7 @@ test("Cemi: recorre TODA la lista sin parar entre grupos, del Last Touch más vi
   const amb = await abrir({ leads, storage: { txKey: "llave", cmConfig: { calibrado: true } } });
   // el Lofty falso muestra en el historial los SMS que el envío falso "mandó"
   await amb.ctx.route("https://api.lofty.com/prueba/salio**", (r) => { const id = new URL(r.request().url()).searchParams.get("leadId");
-    (amb.lofty.estado.textos[id] = amb.lofty.estado.textos[id] || []).push({ direction: "Outbound", textType: "Manual", textTime: "2026-01-15T18:00:00GMT", textContent: "CMA" }); r.fulfill({ status: 200, body: "{}" }); });
+    (amb.lofty.estado.textos[id] = amb.lofty.estado.textos[id] || []).push({ direction: "Outbound", textType: "Manual", textTime: "2026-01-15T18:00:00GMT", textContent: "Hi! click on the link for your home value\nhttps://crm.lofty.com/api/cma/report/url/encrypt?path=abc" }); r.fulfill({ status: 200, body: "{}" }); });
   try {
     const p = await amb.pagina("cm.html");
     await p.evaluate(() => { window.casos = { 810: "cloud", 812: "incierto" }; }); await falso(p);
@@ -50,7 +50,7 @@ test("Cemi: un bloqueo general detiene todo, dice dónde quedó y al retomar no 
   const leads = [lead(901, 5), lead(902, 4), lead(903, 3), lead(904, 2)];
   const amb = await abrir({ leads, storage: { txKey: "llave", cmConfig: { calibrado: true } } });
   await amb.ctx.route("https://api.lofty.com/prueba/salio**", (r) => { const id = new URL(r.request().url()).searchParams.get("leadId");
-    (amb.lofty.estado.textos[id] = amb.lofty.estado.textos[id] || []).push({ direction: "Outbound", textType: "Manual", textTime: "2026-01-15T18:00:00GMT" }); r.fulfill({ status: 200, body: "{}" }); });
+    (amb.lofty.estado.textos[id] = amb.lofty.estado.textos[id] || []).push({ direction: "Outbound", textType: "Manual", textTime: "2026-01-15T18:00:00GMT", textContent: "Hi! click on the link for your home value\nhttps://crm.lofty.com/api/cma/report/url/encrypt?path=abc" }); r.fulfill({ status: 200, body: "{}" }); });
   try {
     const p = await amb.pagina("cm.html");
     await p.evaluate(() => { window.casos = { 902: "sesion" }; }); await falso(p);
