@@ -13,8 +13,9 @@
 // EL SMS: uno solo por lead: "Hi! click on the link for your home value" + el enlace del reporte (CEMI_CORE.armarSms).
 //   Lofty propone otro texto más largo ("Hi Joe, Take a look at this comparative market analysis…", 2 SMS): Cemi lo
 //   cambia por el corto conservando el enlace. Si en la ventana no hay enlace del CMA, ese lead se omite. Sin SMS de presentación.
-// BUILD CMA: al dar Send CMA, Lofty arma el reporte en 3 pasos con una palomita cada uno. Regla del jefe: esperar las
-//   3 palomitas antes de seguir; si no se completan, ese lead se omite (error al crear el CMA).
+// BUILD CMA: al dar Send CMA sale en la ficha una lista de pasos (li.step: nombre en .center; en .right un circulito
+//   girando "svg.pending" y luego la palomita). Regla del jefe: esperar las 3 palomitas; al terminar, Lofty abre solo la
+//   pestaña del CMA. Si no se completan en 2 minutos, ese lead se omite (error al crear el CMA).
 // CAMINO EN LOFTY: ficha → Properties → ⋯ de la casa → Send CMA → Create CMA Report (Subject → Search → Estimate con
 //   todos los costos en 0 → Presentation) → "The CMA for … has been published" → globito de texto → ventana
 //   COMPARATIVE MARKET ANALYSIS (From / To / mensaje) → Send.
@@ -133,20 +134,29 @@ function sondaFicha(calle) {
   const pinta = (e) => `<${e.tagName.toLowerCase()} class="${clase(e)}"> ${txt(e).slice(0, 60)}`;
   const clic = (e) => { e.scrollIntoView({ block: "center" }); for (const t of ["mouseenter", "mouseover", "mousedown", "mouseup"]) e.dispatchEvent(new MouseEvent(t, { bubbles: true })); e.click(); };
   return (async () => {
-    // "Build CMA": Lofty arma el CMA en 3 pasos y pone una palomita en cada uno. Hay que esperar las 3 antes de seguir.
-    // Aquí solo se OBSERVA cada segundo qué texto y cuántas palomitas hay, para aprender cómo se ve en pantalla.
-    const construccion = async (seg) => {
-      const hist = []; let ultimo = "";
-      for (let k = 0; k < seg; k++) {
-        const cajas = [...document.querySelectorAll("*")].filter(visible).filter((e) => /build(ing)? (the |your )?cma|generating|building/i.test(txt(e)) && txt(e).length < 400).sort((a, b) => txt(a).length - txt(b).length);
-        const c = cajas.find((e) => e.querySelectorAll("*").length > 3) || cajas[0];
-        const marcas = c ? [...c.querySelectorAll("[class*=finish], [class*=success], [class*=check], [class*=done], [class*=complete], [class*=loading], [class*=progress], [class*=spin]")].filter(visible).map((e) => clase(e)) : [];
-        const foto = c ? `${txt(c).slice(0, 200)} || ${marcas.join(" , ")}` : "";
-        if (foto !== ultimo) { hist.push({ s: k, texto: c ? txt(c).slice(0, 200) : "(sin letrero de Build CMA)", marcas, html: c && hist.length < 3 ? c.outerHTML.replace(/\s+/g, " ").replace(/ data-v-[a-z0-9]+(="")?/g, "").slice(0, 1500) : undefined }); ultimo = foto; }
-        if (document.documentElement.dataset.cemiAbre && k > 3 && !c) break; // ya pidió abrir el CMA y el letrero se fue
-        await espera(1000);
+    // "Build CMA" (visto en el Lofty real): al dar Send CMA sale en la FICHA una lista de pasos <li class="step"> con el
+    // nombre en .center y, en .right, un circulito girando (svg.pending) mientras trabaja y la palomita cuando termina.
+    // Cuando acaban los 3, Lofty abre solo la pestaña del CMA. Se vigila ~8 veces por segundo para no perder ninguna.
+    const build = { pasos: 0, hechos: 0, vistas: [], aparecio: false, completo: false };
+    const mirarBuild = () => {
+      const lis = [...document.querySelectorAll("li.step")].filter(visible).filter((li) => li.querySelector(".center") && li.querySelector(".right"));
+      if (!lis.length) return;
+      build.aparecio = true;
+      const est = lis.map((li) => { const r = li.querySelector(".right"), gira = !!r.querySelector("svg.pending, [class*=pending], [class*=loading]"); return { paso: txt(li.querySelector(".center")), hecho: !gira && r.children.length > 0, gira }; });
+      const hechos = est.filter((x) => x.hecho).length;
+      build.pasos = Math.max(build.pasos, lis.length); build.hechos = Math.max(build.hechos, hechos);
+      if (lis.length >= 3 && hechos === lis.length) build.completo = true;
+      const foto = JSON.stringify(est);
+      if (foto !== build.ult && build.vistas.length < 12) { build.ult = foto; build.vistas.push({ ms: Date.now() - build.t0, pasos: est, html: build.vistas.length < 6 ? (lis[0].parentElement || lis[0]).outerHTML.replace(/\s+/g, " ").replace(/ data-v-[a-z0-9]+(="")?/g, "").replace(/ style="[^"]*"/g, "").slice(0, 1600) : undefined }); }
+    };
+    const esperarBuild = async () => { // hasta 2 minutos: 3 palomitas vistas, o Lofty ya pidió abrir el CMA y el letrero se fue
+      for (let k = 0; k < 800; k++) {
+        const abierto = !!document.documentElement.dataset.cemiAbre, letrero = [...document.querySelectorAll("li.step")].some(visible);
+        if (build.completo && (abierto || k > 40)) break;
+        if (abierto && !letrero && k > 10) break;
+        await espera(150);
       }
-      return hist;
+      await espera(1500);
     };
     const out = { fase: "ficha", url: location.href.slice(0, 140), pasos: [] };
     for (let i = 0; i < 60 && txt(document.body).length < 200; i++) await espera(500);
@@ -189,8 +199,11 @@ function sondaFicha(calle) {
     // Solo vale la que dice exactamente "Send CMA". Si no está (o solo hay Cloud CMA), ese lead se omite.
     const buena = ops.filter((e) => /^send cma$/i.test(txt(e)));
     if (buena.length !== 1) return { ...out, nota: ops.some((e) => /cloud/i.test(txt(e))) ? "en el menú no está “Send CMA” (solo Cloud CMA u otras): no di clic" : "no encontré la opción “Send CMA”: no di clic" };
+    build.t0 = Date.now(); const reloj = setInterval(mirarBuild, 120); // empieza a vigilar ANTES del clic
     clic(buena[0].closest("li, [class*=select-item]") || buena[0]); out.pasos.push("clic en la opción “Send CMA”");
-    out.buildCma = await construccion(40);
+    await esperarBuild(); clearInterval(reloj); delete build.ult;
+    out.buildCma = { ...build, segundos: Math.round((Date.now() - build.t0) / 100) / 10,
+      resumen: build.completo ? `vi las ${build.pasos} palomitas` : build.aparecio ? `el letrero salió pero solo alcancé a ver ${build.hechos} de ${build.pasos} palomita(s) antes de que Lofty abriera el CMA` : "no vi el letrero de Build CMA" };
     out.despues = { url: location.href.slice(0, 160), dice: /create cma report/i.test(txt(document.body)) ? "ya dice Create CMA Report en esta pestaña" : "", menuSigueAbierto: [...document.querySelectorAll(".lead-property-action-dropdown-box")].some(visible),
       abre: document.documentElement.dataset.cemiAbre || "" };
     return out;
@@ -247,16 +260,14 @@ function sondaAsistente() {
     const esAsistente = () => /create cma report|has been published/i.test(txt(document.body));
     for (let i = 0; i < 60 && !esAsistente(); i++) await espera(500);
     if (!esAsistente()) return { fase: "asistente", pantallas: [{ noEsElAsistente: true, url: location.href.slice(0, 160), titulo: document.title, texto: txt(document.body).slice(0, 300) }] };
-    // REGLA DEL JEFE: esperar las 3 palomitas del Build CMA antes de tocar nada. Se espera hasta 2 minutos.
-    const build = () => { try { return JSON.parse(document.documentElement.dataset.cemiBuild || "{}"); } catch (e) { return {}; } };
-    for (let k = 0; k < 240 && !((build().max || 0) >= 3); k++) await espera(500);
-    await espera(2500); // un respiro después de la tercera
-    const visto = build();
-    if (!((visto.max || 0) >= 3)) return { fase: "asistente", pantallas: [{ url: location.href.slice(0, 160), buildCma: visto, alto: "en 2 minutos NO vi las 3 palomitas del Build CMA: no seguí (no abrí el SMS ni toqué nada)", texto: txt(document.body).slice(0, 400) }] };
+    // Las palomitas del Build CMA salen en la FICHA (fase 1), no aquí. Aquí solo se espera a que la página termine de pintar.
+    for (let k = 0; k < 40 && !/has been published/i.test(txt(document.body)); k++) await espera(500);
+    await espera(3000);
+    const visto = (() => { try { return JSON.parse(document.documentElement.dataset.cemiBuild || "{}"); } catch (e) { return {}; } })();
     const fueraDelMenu = (e) => !e.closest(".search-modal-backdrop, [class*=inbox-panel], [class*=quickbar], [class*=referral-card]") && !/nav-section-title|banner-cta|ask-lofty|collapse-btn|sm-kbd/.test(clase(e));
     const pantallas = [];
     for (let n = 0; n < 6; n++) {
-      const f = foto(); pantallas.push(f); if (!n) f.buildCma = visto;
+      const f = foto(); pantallas.push(f); if (!n) f.iconosAlAbrir = (visto.vistas || []).slice(0, 4);
       const b = [...document.querySelectorAll("button, [role=button], a, [class*=btn]")].filter(visible).filter(fueraDelMenu).filter((e) => txt(e) && txt(e).length < 40);
       const peligro = b.filter((e) => /send|text|sms|email|share|publish/i.test(txt(e)));
       const sig = b.find((e) => /^(next|next step|continue|save (&|and) next|save & continue)$/i.test(txt(e)) && !e.disabled);
@@ -363,7 +374,7 @@ async function probar() {
       // Paso Estimate (costos en 0): se entra por dirección. Se prueba step3 y, si no es, step4 y step2.
       const cmaUrl = (await chrome.tabs.get(tid).catch(() => ({}))).url || "", m = cmaUrl.match(/^(.*\/cma\/guide\/)step\d+(\?id=[^&#]+)/);
       diag.estimate = [];
-      const sinPalomitas = diag.asistente.some((x) => x && /NO vi las 3 palomitas/.test(x.alto || ""));
+      const sinPalomitas = false;
       if (m && !sinPalomitas) for (const n of [3, 4, 2]) {
         await chrome.tabs.update(tid, { url: `${m[1]}step${n}${m[2]}` }); await sleep(4000);
         try { const [r3] = await chrome.scripting.executeScript({ target: { tabId: tid }, func: sondaEstimate }); const e = (r3 && r3.result) || {}; diag.estimate.push({ paso: n, ...e }); if (e.esEstimate) break; }

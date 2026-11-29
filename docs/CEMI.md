@@ -33,6 +33,8 @@ del CMA; si no, omite ese lead. Un envío solo cuenta como hecho si en el histor
   (`.chime-input.textarea`), el destinatario está en `.send-to` y los botones son `button.chime-btn.primary` (Send) y
   `button.chime-btn.invisible` (Cancel).
 - Si Lofty avisa **"This number is a Bad Number"** en esa ventana, Cemi omite ese lead (no escoge otro número por su cuenta).
+- **Build CMA:** el letrero sale en la **ficha** (no en la pestaña nueva): una lista de pasos, cada uno con un circulito
+  girando y luego su palomita. El último se llama "Generating Reports". Cuando están las 3, Lofty abre solo el CMA.
 - Para dejar los costos en 0 hay que entrar al paso **3 Estimate** de ese mismo CMA y volver a publicar.
 
 ## Estado: falta el último paso
