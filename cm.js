@@ -170,6 +170,7 @@ function pasoFicha(calle) {
     const laTarjeta = palabras ? tarjetas.find((c) => new RegExp(palabras, "i").test(txt(c.querySelector(".full-address") || c))) : null;
     const dir = laTarjeta ? laTarjeta.querySelector(".full-address") || laTarjeta : null;
     out.propiedades = hojas(/\b[A-Z]{2}\s+\d{5}\b/).slice(0, 6).map((e) => txt(e).slice(0, 90));
+    if (!tarjetas.length && hojas(/^no properties\.?$/i).length) return { ...out, nota: "este lead no tiene ninguna casa en Owned Properties (Lofty dice “No Properties”)" };
     if (!dir) return { ...out, nota: `no encontré la casa del lead en Owned Properties (hay ${tarjetas.length} tarjeta(s): ${tarjetas.map((c) => txt(c.querySelector(".full-address") || c).slice(0, 50)).join(" | ") || "ninguna"})`,
       loQueHay: tarjetas.length ? undefined : { titulos: hojas(/^(owned properties|properties|inquir\w*|saved\w*|favorit\w*|no (data|propert\w*).*)$/i).map(pinta).slice(0, 8), texto: txt(document.querySelector(".data-container") || document.body).slice(0, 300) } };
     let tarjeta = dir; for (let k = 0; k < 6 && tarjeta.parentElement && txt(tarjeta.parentElement).length < 400; k++) tarjeta = tarjeta.parentElement;
