@@ -93,6 +93,17 @@
     <div><h1>Agente Lofty</h1><div class="muted" id="mascotSay">¡Listo para trabajar!</div></div>
   </div>
 
+  <div class="card" id="ctlCaja">
+    <div class="row" style="justify-content:space-between;align-items:center"><b>Control desde tu celular</b> <button id="ctlBtn">Prender</button></div>
+    <div class="muted" id="ctlTxt">Apagado. Al prenderlo, tu celular (en la misma WiFi) puede Iniciar, Parar, marcar “Contestó” y Saltar lead.</div>
+    <div id="ctlDatos" hidden>
+      <div style="margin-top:6px">1. En el celular abre: <b id="ctlUrl" style="user-select:all"></b> <span class="muted" id="ctlUrl2"></span></div>
+      <div style="margin-top:4px">2. Escribe este código: <b id="ctlCodigo" style="font-size:22px;letter-spacing:3px"></b> <span class="muted" id="ctlSeg"></span></div>
+      <div class="row" style="margin-top:6px"><button id="ctlNuevo">Otro código</button><button id="ctlDesconectar">Desconectar celulares</button></div>
+      <div class="muted" style="margin-top:4px">Solo funciona dentro de tu WiFi y va sin candado (http): no lo prendas en una red pública. El celular ve el nombre del lead y el avance, nunca su teléfono ni su domicilio.</div>
+    </div>
+  </div>
+
   <div class="card">
     <div id="status">Detenido</div>
     <div id="counts" class="muted"></div>

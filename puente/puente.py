@@ -63,6 +63,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import llavero as llaves_mod  # noqa: E402
 import arbitro as arbitro_mod  # noqa: E402
+import control as control_mod
 import servicios as servicios_mod  # noqa: E402
 
 VERSION = "1.1.0"
@@ -403,6 +404,8 @@ class Puente:
         self.servicios = servicios_mod.Gestor(servicios_mod.Contexto(self.home, self.config, self.llavero, arbitro=self.arbitro), servicios_mod.todas())
         if reloj:
             self.servicios.servicios["rayo"].ms = reloj
+        # Control de Marki desde el celular: OTRO servidor, aparte, que solo se prende si el jefe lo pide
+        self.control = control_mod.Control(self.home)
 
     def token_ok(self, valor):
         return bool(valor) and hmac.compare_digest(str(valor).encode(), self.token.encode())
@@ -713,6 +716,8 @@ def hacer_manejador(puente):
                 except ValueError:
                     return self._json(400, {"error": "desde debe ser un número"})
                 return self._json(200, {"registro": puente.servicios.servicios["rayo"].registro_desde(desde)})
+            if ruta == "/control":
+                return self._json(200, puente.control.publico())
             if ruta == "/servicios":
                 return self._json(200, {"servicios": puente.servicios.lista()})
             m = re.fullmatch(r"/servicios/([a-z_]{1,30})", ruta)
@@ -789,6 +794,16 @@ def hacer_manejador(puente):
                     return self._json(200, {"ok": puente.servicios.servicios["rayo"].descartar(str(self._cuerpo().get("id") or "")[:20])})
                 if ruta == "/rayo/cola/tomar":
                     return self._json(200, {"tomados": puente.servicios.servicios["rayo"].tomar_cola((self._cuerpo().get("ids") or [])[:200])})
+                if ruta == "/control/prender":
+                    return self._json(200, puente.control.prender())
+                if ruta == "/control/apagar":
+                    return self._json(200, puente.control.apagar())
+                if ruta == "/control/codigo":
+                    return self._json(200, puente.control.codigo_nuevo())
+                if ruta == "/control/desconectar":
+                    return self._json(200, puente.control.desconectar())
+                if ruta == "/control/latido":  # Marki manda su estado y recoge las órdenes del celular
+                    return self._json(200, puente.control.latido(self._cuerpo().get("estado") or {}))
                 if ruta == "/turno":
                     j = self._cuerpo()
                     return self._json(200, {"esperar_ms": puente.arbitro.turno(j.get("cuenta"), j.get("minimo_ms") or 0)})
@@ -814,6 +829,11 @@ def main():
     puente = Puente()
     srv = servidor(puente)
     puente.servicios.arrancar()
+    if puente.control.activo:  # el jefe lo dejó prendido: vuelve a escuchar en la WiFi
+        try:
+            puente.control.prender()
+        except OSError as e:
+            print(f"Aviso: no pude prender el control del celular ({e}).", file=sys.stderr)
     if not puente.origenes:
         print("Aviso: ~/.navi/config.json no tiene el ID de la extensión; la extensión no podrá hablar con el puente.", file=sys.stderr)
     print(f"Puente de Navi {VERSION} escuchando en http://{HOST}:{srv.server_address[1]} · recetas: {', '.join(sorted(puente.recetas))}", flush=True)

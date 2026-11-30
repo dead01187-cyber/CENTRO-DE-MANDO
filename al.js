@@ -88,9 +88,11 @@ function leadAddress(lead) {
   return (home && join(home)) || join(lead) || "";
 }
 
+let leadActual = ""; // nombre del lead en turno (lo único del lead que ve el control del celular)
 function setCurrent(lead) {
-  if (!lead) { $("current").innerHTML = ""; return; }
+  if (!lead) { leadActual = ""; $("current").innerHTML = ""; return; }
   const name = `${lead.firstName || ""} ${lead.lastName || ""}`.trim();
+  leadActual = name;
   $("current").innerHTML =
     `<div class="name"></div><div class="addr"></div><div class="precio"></div><div class="phones"></div>`;
   $("current").querySelector(".name").textContent = name;
@@ -607,7 +609,7 @@ async function processLead(lead) {
   setCounts();
 }
 
-async function run() {
+async function run({ remoto = false } = {}) {
   await saveCfg();
   if (!cfg.apiKey) { alert("Pega tu API key de Lofty en Conexión."); return; }
   if (cfg.doSms && !activeMessages().length) { alert("Activa al menos un SMS con texto."); return; }
@@ -619,7 +621,7 @@ async function run() {
     // Fase 1: los SMS masivos ya no arrancan con un solo clic
     let total = "?"; try { total = (await fetchMatchingLeads(1)).total; } catch (e) {}
     const pol = await SMS.config();
-    const okSms = await preguntar(`Marki va a mandar SMS automáticamente, lead por lead, a los leads${cfg.filterTipo ? ` ${TIPO_NOMBRE[cfg.filterTipo]}` : ""} de “${cfg.filterStage || "todas las etapas"}”${cfg.filterTag ? ` con el tag “${cfg.filterTag}”` : ""} (Lofty dice ${total}${cfg.filterTipo ? " contando todos los tipos" : ""}).\n\nMensaje: “${activeMessages()[0].text}”\n\nSolo a números de California, de ${pol.desde}:00 a ${pol.hasta}:00 hora de California${pol.tope > 0 ? `, máximo ${pol.tope} SMS al día` : ", sin tope diario"}, y nunca a bajas ni números DNC. Un SMS mandado no se puede borrar.`, "Sí, mandar SMS", "Cancelar");
+    const okSms = remoto ? true : await preguntar(`Marki va a mandar SMS automáticamente, lead por lead, a los leads${cfg.filterTipo ? ` ${TIPO_NOMBRE[cfg.filterTipo]}` : ""} de “${cfg.filterStage || "todas las etapas"}”${cfg.filterTag ? ` con el tag “${cfg.filterTag}”` : ""} (Lofty dice ${total}${cfg.filterTipo ? " contando todos los tipos" : ""}).\n\nMensaje: “${activeMessages()[0].text}”\n\nSolo a números de California, de ${pol.desde}:00 a ${pol.hasta}:00 hora de California${pol.tope > 0 ? `, máximo ${pol.tope} SMS al día` : ", sin tope diario"}, y nunca a bajas ni números DNC. Un SMS mandado no se puede borrar.`, "Sí, mandar SMS", "Cancelar"); // desde el celular ya se confirmó allá
     if (!okSms) { log("Cancelado: no arranqué."); return; }
   }
   running = true; stopRequested = false;
@@ -701,3 +703,44 @@ document.getElementById("usarTexi").onclick = async () => {
   if (!txKey) { log("Texi todavía no tiene API key guardada."); return; }
   document.getElementById("apiKey").value = txKey; await saveCfg(); log("Listo: usaré la misma API key que Texi.");
 };
+
+// ---------- Control desde el celular (puente/control.py) ----------
+// El puente abre, solo si el jefe lo prende aquí, una página en la WiFi con 4 botones. Marki le manda cada 2 s su estado
+// (nombre del lead y avance; nunca teléfono ni domicilio) y recoge las órdenes: iniciar, parar, contesto, saltar.
+// Las órdenes hacen exactamente lo mismo que los botones de esta pantalla.
+(() => {
+  if (!$("ctlBtn") || !window.PuenteCliente) return;
+  let prendido = false, info = null, reloj = 0;
+  const estado = () => ({ corriendo: running, nombre: leadActual, estado: $("status").textContent.trim().slice(0, 140), filtro: [cfg.filterStage, cfg.filterTag].filter(Boolean).join(" · ").slice(0, 60),
+    hechos: stats.done, sms: stats.sms, llamadas: stats.calls, contestaron: stats.answered, errores: stats.errors, doSms: !!cfg.doSms });
+  const HACER = {
+    iniciar: () => { if (!running) { log("📱 Orden del celular: iniciar."); run({ remoto: true }); } },
+    parar: () => { if (running) { log("📱 Orden del celular: parar."); $("stop").click(); } },
+    contesto: () => { if (running) { log("📱 Orden del celular: contestó."); $("answered").click(); } },
+    saltar: () => { if (running) { log("📱 Orden del celular: saltar lead."); $("skip").click(); } },
+  };
+  function pintar() {
+    const on = !!(info && info.activo);
+    $("ctlBtn").textContent = on ? "Apagar" : "Prender"; $("ctlDatos").hidden = !on;
+    $("ctlTxt").textContent = on ? "Prendido. Tu celular debe estar en la misma WiFi que esta Mac." : "Apagado. Al prenderlo, tu celular (en la misma WiFi) puede Iniciar, Parar, marcar “Contestó” y Saltar lead.";
+    if (!on) return;
+    const d = info.direcciones || [];
+    $("ctlUrl").textContent = d[d.length - 1] || "(no encontré la dirección de esta Mac en la red)"; $("ctlUrl2").textContent = d.length > 1 ? `o ${d[0]}` : "";
+    $("ctlCodigo").textContent = info.codigo ? info.codigo.replace(/(\d{3})(\d{3})/, "$1 $2") : "—";
+    $("ctlSeg").textContent = info.codigo ? `(vale ${Math.ceil(info.codigo_seg / 60)} min y sirve una vez)` : "(ya se usó o venció: pide otro si vas a conectar otro celular)";
+  }
+  async function leer() { const j = await PuenteCliente.pedir("/control"); if (j) { info = j; prendido = !!j.activo; pintar(); latir(); } else if (!info) $("ctlTxt").textContent = "Necesita el puente instalado y con su clave puesta (pestaña Puente)."; return j; }
+  async function latido() {
+    if (!prendido) return;
+    const j = await PuenteCliente.pedir("/control/latido", { method: "POST", body: { estado: estado() } });
+    if (!j) return;
+    if (j.activo === false) { prendido = false; info = { ...(info || {}), activo: false }; pintar(); latir(); return; }
+    for (const o of j.ordenes || []) if (HACER[o]) HACER[o]();
+  }
+  function latir() { clearInterval(reloj); reloj = prendido ? setInterval(latido, 2000) : 0; }
+  const accion = (ruta) => async () => { const j = await PuenteCliente.pedir(ruta, { method: "POST", body: {} }); if (j) { info = j; prendido = !!j.activo; pintar(); latir(); } else $("ctlTxt").textContent = "No pude hablar con el puente: revisa que esté instalado y con su clave (pestaña Puente)."; };
+  $("ctlBtn").onclick = async () => { const on = !!(info && info.activo); await accion(on ? "/control/apagar" : "/control/prender")(); window.svLog && svLog(`Marki: control desde el celular ${on ? "APAGADO" : "PRENDIDO"}.`); };
+  $("ctlNuevo").onclick = accion("/control/codigo");
+  $("ctlDesconectar").onclick = async () => { await accion("/control/desconectar")(); log("📱 Celulares desconectados: hay que emparejar otra vez con el código nuevo."); };
+  leer(); setInterval(() => { if (prendido) leer(); }, 30000); // refresca el código y la dirección
+})();
