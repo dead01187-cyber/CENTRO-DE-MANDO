@@ -53,8 +53,8 @@ test("el SMS es uno solo: el texto de Lofty + el enlace del CMA; sin el enlace n
   assert.ok(!K.salioCma([{ ...cma, direction: "Inbound" }], AHORA)); assert.ok(!K.salioCma([cma], AHORA + 3600e3));
   const deLofty = "Hi Joe,\nTake a look at this comparative market analysis (CMA) that I prepared for you for 411 N HARTLEY ST, WEST COVINA, CA 91790:\nhttps://crm.lofty.com/api/cma/report/url/encrypt?path=mtSRmMmWR6494gnGeo07ZOihdBJocl2ca13e5VHwMW7qAC1f93AaXA_fSIl-cc5k";
   const sms = K.armarSms(deLofty);
-  assert.equal(sms, "Hi! click on the link for your home value\nhttps://crm.lofty.com/api/cma/report/url/encrypt?path=mtSRmMmWR6494gnGeo07ZOihdBJocl2ca13e5VHwMW7qAC1f93AaXA_fSIl-cc5k");
-  assert.ok(sms.length <= 160, "cabe en 1 SMS (el de Lofty ocupa 2)"); assert.ok(K.textoOk(sms));
+  assert.equal(sms, "Hi! click on the link for your home value https://crm.lofty.com/api/cma/report/url/encrypt?path=mtSRmMmWR6494gnGeo07ZOihdBJocl2ca13e5VHwMW7qAC1f93AaXA_fSIl-cc5k");
+  assert.equal(sms.length, 160, "justo 1 SMS (el de Lofty ocupa 2)"); assert.ok(!sms.includes("\n"), "sin salto de línea"); assert.ok(K.textoOk(sms));
   assert.equal(K.armarSms("Hi Joe, take a look"), "", "sin enlace no hay SMS"); assert.equal(K.armarSms(deLofty + " " + deLofty), "", "dos enlaces: ambiguo");
   assert.ok(K.paraOk("+1 626-373-0724", ["6263730724"])); assert.ok(!K.paraOk("+1 626-373-0724", ["9495550100"])); assert.ok(!K.paraOk("", ["6263730724"]));
   assert.ok(K.numeroMalo("To: +1 562-475-8653 This number is a Bad Number. Please select a different number to send the text to."));

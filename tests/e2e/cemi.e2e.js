@@ -41,7 +41,7 @@ test("Cemi: recorre TODA la lista sin parar entre grupos, del Last Touch más vi
     // segunda corrida el mismo mes: no repite a los enviados NI al incierto
     await p.evaluate(() => { window.mandados = []; document.getElementById("status").textContent = ""; });
     await p.click("#run"); await fin(p);
-    assert.deepEqual(await p.evaluate(() => window.mandados), [810], "solo reintenta al omitido que sí pasa las reglas");
+    assert.deepEqual(await p.evaluate(() => window.mandados), [], "no repite a nadie: ni enviados, ni el incierto, ni el omitido por la pantalla (se reintenta hasta en 7 días)");
     assert.deepEqual(amb.errores, []);
   } finally { await amb.cerrar(); }
 });

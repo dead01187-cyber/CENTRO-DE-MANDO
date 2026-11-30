@@ -66,8 +66,8 @@ function guardarCfg() {
 }
 ["etapa", "cuenta", "dias", "auto"].forEach((id) => ($(id).onchange = async () => { await guardarCfg(); cargar(); }));
 const guardarRegistro = () => chrome.storage.local.set({ cmRegistro: registro });
-async function anotar(id, estado, motivo = "") {
-  registro[String(id)] = { t: Date.now(), estado, motivo };
+async function anotar(id, estado, motivo = "", extra = {}) {
+  registro[String(id)] = { t: Date.now(), estado, motivo, ...extra };
   const n = K.resumen(registro, cola.ids, { dias: cfg.dias });
   await chrome.storage.local.set({ cmRegistro: registro, cmRes: { t: Date.now(), ...n, corriendo } });
 }
@@ -164,9 +164,12 @@ function pasoFicha(calle) {
     if (!tab) return { ...out, nota: "no encontré la pestaña Properties", pestanas: hojas(/^(overview|searches|transactions|documents|automations)(\s*\d+)?$/i).map(pinta) };
     clic(tab); await espera(3500); out.pasos.push("clic en la pestaña Properties");
     const palabras = String(calle || "").split(/\s+/).slice(0, 2).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+");
-    const dir = palabras ? hojas(new RegExp(palabras, "i"))[0] : null;
+    // la casa se busca DENTRO de las tarjetas de Owned Properties (el domicilio también sale en otros lados de la ficha)
+    const tarjetas = [...document.querySelectorAll(".lead-properties-card")].filter(visible);
+    const laTarjeta = palabras ? tarjetas.find((c) => new RegExp(palabras, "i").test(txt(c.querySelector(".full-address") || c))) : null;
+    const dir = laTarjeta ? laTarjeta.querySelector(".full-address") || laTarjeta : null;
     out.propiedades = hojas(/\b[A-Z]{2}\s+\d{5}\b/).slice(0, 6).map((e) => txt(e).slice(0, 90));
-    if (!dir) return { ...out, nota: "no encontré la casa del lead en Owned Properties" };
+    if (!dir) return { ...out, nota: `no encontré la casa del lead en Owned Properties (hay ${tarjetas.length} tarjeta(s): ${tarjetas.map((c) => txt(c.querySelector(".full-address") || c).slice(0, 50)).join(" | ") || "ninguna"})` };
     let tarjeta = dir; for (let k = 0; k < 6 && tarjeta.parentElement && txt(tarjeta.parentElement).length < 400; k++) tarjeta = tarjeta.parentElement;
     out.tarjeta = { texto: txt(tarjeta).slice(0, 300), html: tarjeta.outerHTML.replace(/\s+/g, " ").replace(/ data-v-[a-z0-9]+(="")?/g, "").slice(0, 1800) };
     // Selectores vistos en el Lofty real (29-nov-2026): la tarjeta es .lead-properties-card; el "⋯" es
@@ -445,6 +448,8 @@ async function correr({ max = 0 } = {}) {
         salio ? enviados++ : inciertos++; continue;
       }
       if (previo && Date.now() - previo.t < cfg.dias * K.DIA && ["enviado", "incierto"].includes(previo.estado)) continue;
+      // omitido por algo de la pantalla de Lofty (Bad Number, sin Send CMA…): no se reintenta en 7 días, para no crear un CMA diario
+      if (previo && previo.estado === "omitido" && previo.pantalla && Date.now() - previo.t < 7 * K.DIA) continue;
       if (!(await esperarHorario())) break;
       ver(`Lead ${i + 1} de ${cola.ids.length} · grupo ${K.grupoDe(i)} · ${(cola.leads[id] || {}).nombre || id}`);
       try {
@@ -456,15 +461,15 @@ async function correr({ max = 0 } = {}) {
         if (!cb.ok) { if (cb.codigo === "error") throw Object.assign(new Error(cb.motivo), { status: cb.status, sinKey: cb.sinKey }); await anotar(id, "omitido", "Cerebro: " + cb.motivo); omitidos++; continue; }
         const t0 = Date.now();
         await anotar(id, "enviando");
-        intentados++;
         let r; try { r = await window.Cemi.enviar(lead, rev.domicilio); } catch (e) { r = { estado: "incierto", motivo: "error a medio envío: " + e.message }; }
         if (r.estado === "bloqueo") { delete registro[id]; await guardarRegistro(); await bloqueoGeneral(r.motivo, i); bloqueado = true; break; }
-        if (r.estado === "omitido") { await anotar(id, "omitido", r.motivo); omitidos++; }
+        if (r.estado === "omitido") { await anotar(id, "omitido", r.motivo, { pantalla: true }); omitidos++; }
         else {
           // enviado o incierto: una sola revisión del historial
-          let salio = false; try { await sleep(r.esperaMs == null ? 4000 : r.esperaMs); salio = K.salioCma(await historial(id), t0); } catch (e) {}
+          let salio = false; try { await sleep(r.esperaMs == null ? 12000 : r.esperaMs); /* Lofty tarda unos segundos en enseñar el SMS */ salio = K.salioCma(await historial(id), t0); } catch (e) {}
           if (salio) { await anotar(id, "enviado", `CMA de ${rev.domicilio.calle}`); enviados++; await Cerebro.anotar({ leadId: id, canal: "sms", robot: NOMBRE, tel: (lead.phones || [])[0] || "" }); }
-          else { await anotar(id, "incierto", (r.motivo || "no vi el SMS con el enlace del CMA en el historial") + "; no lo repito"); inciertos++; }
+          intentados++;
+          if (!salio) { await anotar(id, "incierto", (r.motivo || "no vi el SMS con el enlace del CMA en el historial") + "; no lo repito"); inciertos++; }
           const ms = window.Cemi.pausaMs(); for (let t = 0; t < ms && !parar; t += 500) await sleep(Math.min(500, ms - t)); // ritmo humano
         }
       } catch (e) {

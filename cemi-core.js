@@ -74,7 +74,8 @@
   // Devuelve "" si en lo que propone Lofty no viene exactamente UN enlace del CMA (entonces ese lead se omite).
   function armarSms(deLofty) {
     const enlaces = String(deLofty || "").match(/https?:\/\/\S*lofty\.com\/api\/cma\/report\/\S+/gi) || [];
-    return enlaces.length === 1 ? `${TEXTO}\n${enlaces[0]}` : "";
+    // En una sola línea: con salto de línea Lofty contaba 161/160 (2 SMS); con espacio son 160 justos (1 SMS).
+    return enlaces.length === 1 ? `${TEXTO} ${enlaces[0]}` : "";
   }
   const textoOk = (t) => norm(String(t || "").replace(/https?:\/\/\S+/g, "")) === norm(TEXTO);
   // El "To:" de la ventana debe ser un teléfono del lead (mismos 10 dígitos)
