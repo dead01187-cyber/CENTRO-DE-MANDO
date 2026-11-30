@@ -64,6 +64,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import llavero as llaves_mod  # noqa: E402
 import arbitro as arbitro_mod  # noqa: E402
 import control as control_mod
+import obsidian as obsidian_mod
 import servicios as servicios_mod  # noqa: E402
 
 VERSION = "1.1.0"
@@ -406,6 +407,7 @@ class Puente:
             self.servicios.servicios["rayo"].ms = reloj
         # Control de Marki desde el celular: OTRO servidor, aparte, que solo se prende si el jefe lo pide
         self.control = control_mod.Control(self.home)
+        self.obsidian = obsidian_mod.Obsidian(self.home)  # bóveda de Obsidian: Capi lee una carpeta; las guías se escriben en otra
 
     def token_ok(self, valor):
         return bool(valor) and hmac.compare_digest(str(valor).encode(), self.token.encode())
@@ -716,6 +718,13 @@ def hacer_manejador(puente):
                 except ValueError:
                     return self._json(400, {"error": "desde debe ser un número"})
                 return self._json(200, {"registro": puente.servicios.servicios["rayo"].registro_desde(desde)})
+            if ruta == "/obsidian":
+                return self._json(200, puente.obsidian.publico())
+            if ruta == "/obsidian/notas":
+                try:
+                    return self._json(200, {"notas": puente.obsidian.notas()})
+                except obsidian_mod.ObsError as e:
+                    return self._json(400, {"error": str(e)})
             if ruta == "/control":
                 return self._json(200, puente.control.publico())
             if ruta == "/servicios":
@@ -794,6 +803,17 @@ def hacer_manejador(puente):
                     return self._json(200, {"ok": puente.servicios.servicios["rayo"].descartar(str(self._cuerpo().get("id") or "")[:20])})
                 if ruta == "/rayo/cola/tomar":
                     return self._json(200, {"tomados": puente.servicios.servicios["rayo"].tomar_cola((self._cuerpo().get("ids") or [])[:200])})
+                if ruta == "/obsidian/config":
+                    j = self._cuerpo()
+                    return self._json(200, puente.obsidian.configurar(j.get("boveda"), j.get("carpeta") or "Capi"))
+                if ruta == "/obsidian/buscar":
+                    j = self._cuerpo()
+                    return self._json(200, {"resultados": puente.obsidian.buscar(j.get("consulta"), j.get("limite") or 6)})
+                if ruta == "/obsidian/leer":
+                    return self._json(200, puente.obsidian.leer(self._cuerpo().get("nota")))
+                if ruta == "/obsidian/guias":
+                    j = self._cuerpo(MAX_IMPORTAR)
+                    return self._json(200, puente.obsidian.guardar_guias(j.get("archivos"), str(j.get("version") or "")[:20]))
                 if ruta == "/control/prender":
                     return self._json(200, puente.control.prender())
                 if ruta == "/control/apagar":
@@ -807,7 +827,7 @@ def hacer_manejador(puente):
                 if ruta == "/turno":
                     j = self._cuerpo()
                     return self._json(200, {"esperar_ms": puente.arbitro.turno(j.get("cuenta"), j.get("minimo_ms") or 0)})
-            except (ParamError, llaves_mod.LlaveError, arbitro_mod.ArbitroError) as e:
+            except (ParamError, llaves_mod.LlaveError, arbitro_mod.ArbitroError, obsidian_mod.ObsError) as e:
                 return self._json(400, {"error": str(e)})
             self._json(404, {"error": "no existe"})
 

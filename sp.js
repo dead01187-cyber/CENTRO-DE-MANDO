@@ -129,7 +129,7 @@ $("token").onchange = async () => {
   token = v; await chrome.storage.local.set({ nvToken: v }); $("token").value = v ? MASCARA : ""; revisar();
 };
 chrome.storage.onChanged.addListener((ch, area) => { // si pegan la clave en Navi, aquí también sirve
-  if (area === "local" && ch.nvToken) { token = ch.nvToken.newValue || ""; $("token").value = token ? MASCARA : ""; revisar(); }
+  if (area === "local" && ch.nvToken) { token = ch.nvToken.newValue || ""; $("token").value = token ? MASCARA : ""; revisar(); if (typeof obsLeer === "function") obsLeer(); }
 });
 window.Tareas && Tareas.atender("revisar", async () => { await Tareas.esperarLibre(() => ocupado); return revisar(); });
 (async () => {
@@ -138,3 +138,36 @@ window.Tareas && Tareas.atender("revisar", async () => { await Tareas.esperarLib
   revisar();
   setInterval(revisar, 10e3);
 })();
+
+// ---------- Obsidian (puente/obsidian.py) ----------
+// Capi LEE una carpeta de la bóveda; las guías de docs/ se copian a "Centro de Mando (guías)". Las guías se vuelven a
+// copiar solas cuando cambia la versión de la extensión.
+async function obsPintar(j) {
+  if (!j) return;
+  if (document.activeElement !== $("obsBoveda")) $("obsBoveda").value = j.boveda || $("obsBoveda").value;
+  if (document.activeElement !== $("obsCarpeta")) $("obsCarpeta").value = j.carpeta || "Capi";
+  $("obsEstado").textContent = j.aviso ? j.aviso : j.configurado ? `Conectada. Capi puede leer ${j.notas} nota(s) de “${j.carpeta}”. Guías copiadas: ${j.guias} (en “${j.carpeta_guias}”).` : "Sin conectar.";
+  $("obsGuias").disabled = !j.configurado;
+}
+async function obsLeer() { try { const j = await api("/obsidian"); await obsPintar(j); return j; } catch (e) { $("obsEstado").textContent = e.sinClave ? "Primero pon la clave del puente (arriba)." : e.message; return null; } }
+async function obsCopiarGuias(callado) {
+  try {
+    const lista = await (await fetch(chrome.runtime.getURL("docs/lista.json"))).json(), archivos = [];
+    for (const nombre of lista) archivos.push({ nombre, texto: await (await fetch(chrome.runtime.getURL("docs/" + nombre))).text() });
+    const version = chrome.runtime.getManifest().version;
+    const r = await api("/obsidian/guias", { method: "POST", body: { archivos, version } });
+    await chrome.storage.local.set({ obsGuiasVersion: version });
+    const txt = `Obsidian: copié ${r.escritas} guía(s) a “${r.carpeta}”` + (r.respetadas.length ? `; no toqué ${r.respetadas.length} nota(s) tuyas con el mismo nombre (${r.respetadas.join(", ")})` : "") + ".";
+    if (!callado) $("obsEstado").textContent = txt; bitacora(txt);
+    await obsLeer();
+  } catch (e) { if (!callado) $("obsEstado").textContent = "No pude copiar las guías: " + e.message; }
+}
+if ($("obsGuardar")) {
+  $("obsGuardar").onclick = async () => {
+    try { const j = await api("/obsidian/config", { method: "POST", body: { boveda: $("obsBoveda").value.trim(), carpeta: $("obsCarpeta").value.trim() || "Capi" } });
+      await obsPintar(j); bitacora(`Obsidian conectado: Capi lee “${j.carpeta}”.`); await obsCopiarGuias(false); }
+    catch (e) { $("obsEstado").textContent = e.message; }
+  };
+  $("obsGuias").onclick = () => obsCopiarGuias(false);
+  (async () => { token = token || (await chrome.storage.local.get("nvToken")).nvToken || ""; const j = await obsLeer(); if (j && j.configurado) { const { obsGuiasVersion } = await chrome.storage.local.get("obsGuiasVersion"); if (obsGuiasVersion !== chrome.runtime.getManifest().version) obsCopiarGuias(true); } })();
+}

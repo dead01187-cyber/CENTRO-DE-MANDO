@@ -31,6 +31,15 @@
   <div id="status">Listo.</div>
   <div class="nums" id="nums"></div>
 
+  <h3>Obsidian</h3>
+  <div class="card" id="obsCaja" style="display:grid;gap:8px">
+    <div class="hint">Conecta tu bóveda de Obsidian. <b>Capi lee</b> (nunca cambia) las notas de la carpeta que escojas, y las <b>guías de los robots</b> se copian a su propia carpeta “Centro de Mando (guías)”. El resto de tu bóveda no se toca ni se lee.</div>
+    <label class="f" style="display:grid;gap:3px;font-size:12px;color:var(--m)">Carpeta de la bóveda en esta Mac <input type="text" id="obsBoveda" placeholder="/Users/tu-nombre/Documents/Mi Boveda"></label>
+    <label class="f" style="display:grid;gap:3px;font-size:12px;color:var(--m)">Carpeta que puede leer Capi (dentro de la bóveda) <input type="text" id="obsCarpeta" placeholder="Capi" value="Capi"></label>
+    <div class="row"><button id="obsGuardar" class="primary">Conectar</button><button id="obsGuias">Copiar las guías a Obsidian</button></div>
+    <div id="obsEstado" class="hint">Sin conectar.</div>
+  </div>
+
   <h3>Servicios</h3>
   <div id="servicios" style="display:grid;gap:8px"></div>
 
