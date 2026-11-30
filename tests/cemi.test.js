@@ -37,6 +37,16 @@ test("revisar: salta lo que no se puede verificar (etapa, no SMS, teléfono, dom
   assert.equal(K.revisar(lead(1, "", { leadPropertyList: [{ streetAddress: "1 Oak St", label: "" }, { streetAddress: "2 Elm St", label: "Home" }] }), o).domicilio.calle, "2 Elm St");
 });
 
+test("solo Seller o solo Buyer: el tipo de lead de Lofty (1 = Seller, 2 = Buyer)", () => {
+  const o = { ahora: AHORA, esCA };
+  const seller = lead(1, "", { leadTypes: [1] }), buyer = lead(2, "", { leadTypes: [2] }), ambos = lead(3, "", { leadTypes: [1, 2] }), viejo = lead(4, "", { leadType: 2 });
+  assert.ok(K.esDelTipo(seller, "") && K.esDelTipo(buyer, ""), "Todos");
+  assert.deepEqual([seller, buyer, ambos, viejo].map((l) => K.esDelTipo(l, "1")), [true, false, true, false]);
+  assert.deepEqual([seller, buyer, ambos, viejo].map((l) => K.esDelTipo(l, "2")), [false, true, true, true]);
+  assert.equal(K.revisar(buyer, { ...o, tipo: "1" }).codigo, "tipo"); assert.match(K.revisar(buyer, { ...o, tipo: "1" }).motivo, /no es Seller \(en Lofty es Buyer\)/);
+  assert.equal(K.revisar(seller, { ...o, tipo: "1" }).ok, true); assert.equal(K.revisar(seller, o).ok, true);
+});
+
 test("resumen, grupos de 20 y revisión del historial", () => {
   const reg = { a: { t: AHORA - DIA, estado: "enviado" }, b: { t: AHORA - DIA, estado: "incierto" }, c: { t: AHORA - DIA, estado: "omitido" }, d: { t: AHORA - 40 * DIA, estado: "enviado" } };
   assert.deepEqual(K.resumen(reg, ["a", "b", "c", "d", "e"], { ahora: AHORA }), { total: 5, enviados: 1, inciertos: 1, omitidos: 1, errores: 0, faltan: 2 });

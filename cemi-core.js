@@ -16,6 +16,11 @@
   const ordenar = (leads) => [...leads].sort((a, b) => ultimoToque(a) - ultimoToque(b) || String(a.leadId).localeCompare(String(b.leadId)));
   const norm = (s) => String(s || "").trim().toLowerCase().replace(/\s+/g, " ");
 
+  // Tipo de lead en Lofty: 1 = Seller, 2 = Buyer. tipo "" = todos. Un lead puede ser las dos cosas.
+  const TIPOS = { "": "todos", 1: "Seller", 2: "Buyer" };
+  const tiposDe = (l) => [].concat(l.leadTypes || [], l.leadType != null ? l.leadType : []).map(Number).filter(Boolean);
+  const esDelTipo = (l, tipo) => !tipo || tiposDe(l).includes(Number(tipo));
+
   function domicilio(l) {
     const props = (l.leadPropertyList || []).filter((p) => String(p.streetAddress || "").trim() && !p.mailAddress);
     if (!props.length) return { ok: false, codigo: "sin_domicilio", motivo: "no tiene una propiedad con domicilio en Lofty" };
@@ -26,11 +31,12 @@
   }
 
   // registro[leadId] = { t, estado: "enviado" | "incierto" | "enviando" | "omitido" | "error", motivo }
-  function revisar(l, { ahora = Date.now(), etapa = "Warm", dias = 30, registro = {}, esCA = () => true } = {}) {
+  function revisar(l, { ahora = Date.now(), etapa = "Warm", tipo = "", dias = 30, registro = {}, esCA = () => true } = {}) {
     const r = registro[String(l.leadId)];
     if (r && ["enviado", "incierto", "enviando"].includes(r.estado) && ahora - r.t < dias * DIA)
       return { ok: false, codigo: "ya_este_mes", motivo: r.estado === "enviado" ? `ya recibió su CMA hace ${Math.floor((ahora - r.t) / DIA)} día(s)` : "un envío anterior quedó incierto: no se repite" };
     if (etapa && norm(l.stage) !== norm(etapa)) return { ok: false, codigo: "etapa", motivo: `ya no está en “${etapa}” (está en “${l.stage || "?"}”)` };
+    if (!esDelTipo(l, tipo)) return { ok: false, codigo: "tipo", motivo: `no es ${TIPOS[tipo] || "del tipo escogido"} (en Lofty es ${tiposDe(l).map((t) => TIPOS[t] || t).join(" y ") || "sin tipo"})` };
     if (l.cannotText === true) return { ok: false, codigo: "no_sms", motivo: "Lofty dice que no se le puede textear" };
     const tels = (l.phones || []).map((t) => String(t || "").replace(/\D/g, "")).filter(Boolean);
     if (!tels.length) return { ok: false, codigo: "sin_tel", motivo: "no tiene teléfono" };
@@ -84,6 +90,6 @@
   // En la ventana del SMS Lofty avisa si el teléfono no sirve ("This number is a Bad Number. Please select a different number…")
   const numeroMalo = (textoVentana) => /bad number|select a different number|invalid number|cannot (be )?text|opted out|unsubscribed/i.test(String(textoVentana || ""));
 
-  g.CEMI_CORE = { ultimoToque, ordenar, domicilio, revisar, resumen, grupoDe, salioSms, salioCma, textoOk, armarSms, paraOk, numeroMalo, TEXTO, COSTOS_EN_CERO, CAMPOS_COSTO, dinero, costosEnCero, GRUPO, DIA };
+  g.CEMI_CORE = { esDelTipo, tiposDe, TIPOS, ultimoToque, ordenar, domicilio, revisar, resumen, grupoDe, salioSms, salioCma, textoOk, armarSms, paraOk, numeroMalo, TEXTO, COSTOS_EN_CERO, CAMPOS_COSTO, dinero, costosEnCero, GRUPO, DIA };
   if (typeof module !== "undefined") module.exports = g.CEMI_CORE;
 })(globalThis);

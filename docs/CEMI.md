@@ -49,6 +49,11 @@ Todo el recorrido está programado con los botones reales de Lofty. Falta compro
 Lo que aún no se ha visto en el Lofty real: el paso **Presentation** (cómo se llama su botón para publicar) y si Lofty
 acepta que un robot escriba en los campos de costo. Si algo de eso no es como se espera, el ensayo se detiene y lo dice.
 
+## A quién: todos, solo Seller o solo Buyer
+En los ajustes, "A quién" filtra por el tipo de lead de Lofty: **Todos**, **Solo Seller** o **Solo Buyer**. Un lead que
+en Lofty es las dos cosas entra en cualquiera de los dos filtros. Si cambias la etapa o el tipo después de armar la
+lista, Cemi pide armarla otra vez antes de dejarte empezar.
+
 ## Alcance y continuidad
 - Procesa **toda** la lista, del Last Touch más antiguo al más reciente, hasta terminarla. Sin tope de tandas ni de leads.
 - Lleva la cuenta en grupos de 20 (lo anota en la bitácora) y **sigue solo** con el siguiente. No pausa ni pregunta.

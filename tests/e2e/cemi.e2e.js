@@ -83,3 +83,22 @@ test("Cemi: fuera de horario no manda; espera", async () => {
     await p.click("#stop");
   } finally { await amb.cerrar(); }
 });
+
+test("Cemi: con “Solo Seller” la lista deja fuera a los Buyer, y si cambias el tipo pide armarla otra vez", async () => {
+  const leads = [lead(921, 5, { leadTypes: [1] }), lead(922, 4, { leadTypes: [2] }), lead(923, 3, { leadTypes: [1, 2] }), lead(924, 2, { leadTypes: [2] })];
+  const amb = await abrir({ leads, storage: { txKey: "llave", cmConfig: { calibrado: true } } });
+  await amb.ctx.route("https://api.lofty.com/prueba/salio**", (r) => { const id = new URL(r.request().url()).searchParams.get("leadId");
+    (amb.lofty.estado.textos[id] = amb.lofty.estado.textos[id] || []).push({ direction: "Outbound", textType: "Manual", textTime: "2026-01-15T18:00:00GMT", textContent: "Hi! click on the link for your home value https://crm.lofty.com/api/cma/report/url/encrypt?path=abc" }); r.fulfill({ status: 200, body: "{}" }); });
+  try {
+    const p = await amb.pagina("cm.html"); await p.evaluate(() => { window.casos = {}; }); await falso(p);
+    await p.selectOption("#tipo", "1"); await p.click("#buscar");
+    await p.waitForFunction(() => /2 lead\(s\) Seller en “Warm” \(dejé fuera 2 que no son Seller\)/.test(document.getElementById("status").textContent), null, { timeout: 20000 });
+    await p.click("#run"); await fin(p);
+    assert.deepEqual(await p.evaluate(() => window.mandados), [923, 921], "solo los Seller (el 923 es Seller y Buyer)");
+    await p.selectOption("#tipo", "2");
+    await p.waitForFunction(() => /dale “Armar la lista” otra vez/.test(document.getElementById("avance").textContent), null, { timeout: 5000 });
+    assert.ok(await p.isDisabled("#run"), "no se puede empezar con una lista armada para otro tipo");
+    await p.click("#buscar"); await p.waitForFunction(() => /3 lead\(s\) Buyer/.test(document.getElementById("status").textContent), null, { timeout: 20000 });
+    assert.deepEqual(amb.errores, []);
+  } finally { await amb.cerrar(); }
+});

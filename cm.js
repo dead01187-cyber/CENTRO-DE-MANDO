@@ -30,7 +30,7 @@ const ver = (t) => { $("status").textContent = t; };
 const decir = (t, nivel) => { ver(t); window.svLog && svLog(t, nivel); };
 const fecha = (ms) => (ms ? new Date(ms).toLocaleDateString("es-MX", { day: "2-digit", month: "short", year: "2-digit" }) : "nunca");
 const NOMBRE = "Cemi";
-let cfg = { etapa: "Warm", cuenta: "txKey", dias: 30, auto: false, calibrado: false };
+let cfg = { etapa: "Warm", tipo: "", cuenta: "txKey", dias: 30, auto: false, calibrado: false };
 let cola = { ids: [], leads: {}, t: 0 }, registro = {}, corriendo = false, parar = false, vista = "faltan";
 const CUENTA = () => (cfg.cuenta === "t2Key" ? "t2" : "tx");
 
@@ -55,16 +55,16 @@ async function historial(id) { const d = await api(`/communication/text?leadId=$
 async function cargar() {
   const st = await chrome.storage.local.get(["cmConfig", "cmCola", "cmRegistro", "txKey", "t2Key"]);
   cfg = { ...cfg, ...(st.cmConfig || {}) }; cola = st.cmCola || cola; registro = st.cmRegistro || {};
-  $("etapa").value = cfg.etapa; $("cuenta").value = cfg.cuenta; $("dias").value = cfg.dias; $("auto").checked = !!cfg.auto;
+  $("etapa").value = cfg.etapa; $("tipo").value = cfg.tipo || ""; $("cuenta").value = cfg.cuenta; $("dias").value = cfg.dias; $("auto").checked = !!cfg.auto;
   $("smsTxt").textContent = `${K.TEXTO}\n[enlace al CMA de su casa, lo pone Lofty]\n\n(Cabe en 1 SMS. El texto que propone Lofty es más largo y ocupa 2; Cemi lo cambia por este.)`;
   $("cuentaTxt").textContent = st[cfg.cuenta] ? "Cuenta conectada. Ojo: Brave debe tener abierta la sesión de Lofty de ESTA misma cuenta." : "Falta la API key de esa cuenta (ponla en la pestaña de Texi o de Texi 2).";
   pintar();
 }
 function guardarCfg() {
-  cfg = { ...cfg, etapa: $("etapa").value.trim() || "Warm", cuenta: $("cuenta").value, dias: Math.min(120, Math.max(7, parseInt($("dias").value, 10) || 30)), auto: $("auto").checked };
+  cfg = { ...cfg, etapa: $("etapa").value.trim() || "Warm", tipo: $("tipo").value, cuenta: $("cuenta").value, dias: Math.min(120, Math.max(7, parseInt($("dias").value, 10) || 30)), auto: $("auto").checked };
   return chrome.storage.local.set({ cmConfig: cfg });
 }
-["etapa", "cuenta", "dias", "auto"].forEach((id) => ($(id).onchange = async () => { await guardarCfg(); cargar(); }));
+["etapa", "tipo", "cuenta", "dias", "auto"].forEach((id) => ($(id).onchange = async () => { await guardarCfg(); cargar(); }));
 const guardarRegistro = () => chrome.storage.local.set({ cmRegistro: registro });
 async function anotar(id, estado, motivo = "", extra = {}) {
   registro[String(id)] = { t: Date.now(), estado, motivo, ...extra };
@@ -84,7 +84,10 @@ function pintar() {
     return `<li><div class="addr"><b>${esc(l.nombre || id)}</b> <small>${esc(l.calle || "sin domicilio")} · Last Touch: ${fecha(l.toque)}</small>${fresco(r) && r.motivo ? `<small>${esc(r.motivo)}</small>` : ""}
       <a class="hint" target="_blank" rel="noopener" href="https://crm.lofty.com/admin/home/detail?leadId=${encodeURIComponent(id)}">Abrir en Lofty</a></div></li>`; }).join("") + (ids.length > 200 ? `<li class="empty">…y ${ids.length - 200} más.</li>` : "")
     : `<li class="empty">${cola.ids.length ? "Nadie en este grupo." : "Dale “Armar la lista” para ver a quién le toca."}</li>`;
-  $("avance").textContent = cola.t ? `Lista armada el ${new Date(cola.t).toLocaleString("es-MX")} · ${cola.ids.length} lead(s) en “${cola.etapa || cfg.etapa}”.` : "";
+  $("avance").textContent = cola.t ? `Lista armada el ${new Date(cola.t).toLocaleString("es-MX")} · ${cola.ids.length} lead(s)${cola.tipo ? " " + K.TIPOS[cola.tipo] : ""} en “${cola.etapa || cfg.etapa}”.` : "";
+  // si cambió la etapa o el tipo después de armar la lista, hay que armarla otra vez
+  const vieja = cola.t && ((cola.tipo || "") !== (cfg.tipo || "") || String(cola.etapa || "").toLowerCase() !== String(cfg.etapa || "").toLowerCase());
+  if (vieja) { $("avance").textContent += " ⚠ Cambiaste la etapa o el tipo: dale “Armar la lista” otra vez."; $("run").disabled = $("uno").disabled = true; }
 }
 document.querySelectorAll(".vistas button").forEach((b) => (b.onclick = () => { vista = b.dataset.v; pintar(); }));
 
@@ -94,21 +97,24 @@ async function buscar() {
   await guardarCfg(); $("buscar").disabled = true;
   window.robot && robot.set("trabajando", "Armando la lista…");
   try {
-    const todos = [];
+    const todos = []; let otroTipo = 0;
+    const quienes = cfg.tipo ? ` ${K.TIPOS[cfg.tipo]}` : "";
     for (let offset = 0; offset < 50000; ) {
       ver(`Leyendo “${cfg.etapa}” en Lofty… ${todos.length} lead(s)`);
       const d = await api(`/leads?limit=100&offset=${offset}&stage=${encodeURIComponent(cfg.etapa)}`), leads = d.leads || d.data || [];
       if (!leads.length) break;
-      todos.push(...leads.filter((l) => String(l.stage || "").trim().toLowerCase() === cfg.etapa.toLowerCase()));
+      const deEtapa = leads.filter((l) => String(l.stage || "").trim().toLowerCase() === cfg.etapa.toLowerCase());
+      otroTipo += deEtapa.filter((l) => !K.esDelTipo(l, cfg.tipo)).length;
+      todos.push(...deEtapa.filter((l) => K.esDelTipo(l, cfg.tipo))); // solo Seller / solo Buyer si así se escogió
       offset += leads.length; if (leads.length < 100) break;
       await sleep(250);
     }
     const ord = K.ordenar(todos);
-    cola = { t: Date.now(), etapa: cfg.etapa, ids: ord.map((l) => String(l.leadId)), leads: Object.fromEntries(ord.map((l) => { const d = K.domicilio(l);
+    cola = { t: Date.now(), etapa: cfg.etapa, tipo: cfg.tipo, ids: ord.map((l) => String(l.leadId)), leads: Object.fromEntries(ord.map((l) => { const d = K.domicilio(l);
       return [String(l.leadId), { nombre: `${l.firstName || ""} ${l.lastName || ""}`.trim(), toque: K.ultimoToque(l), calle: d.ok ? `${d.calle}${d.ciudad ? ", " + d.ciudad : ""}` : "" }]; })) };
     await chrome.storage.local.set({ cmCola: cola });
     const n = K.resumen(registro, cola.ids, { dias: cfg.dias });
-    decir(`Cemi: ${cola.ids.length} lead(s) en “${cfg.etapa}”, ordenados del Last Touch más antiguo al más reciente. Les toca CMA a ${n.faltan}; ${n.enviados} ya lo recibieron en los últimos ${cfg.dias} días.`);
+    decir(`Cemi: ${cola.ids.length} lead(s)${quienes} en “${cfg.etapa}”${otroTipo ? ` (dejé fuera ${otroTipo} que no son${quienes})` : ""}, ordenados del Last Touch más antiguo al más reciente. Les toca CMA a ${n.faltan}; ${n.enviados} ya lo recibieron en los últimos ${cfg.dias} días.`);
     window.robot && robot.set("feliz", `${n.faltan} por mandar`);
     return true;
   } catch (e) { decir(`Cemi: no pude armar la lista: ${e.message}`, "error"); window.robot && robot.set("error", "No pude leer Lofty"); return false; }
@@ -395,7 +401,7 @@ async function probar() {
     for (const id of cola.ids) {
       if (n >= 3) break; // como mucho 3 leads (cada intento deja un CMA creado en Lofty)
       const d = await api(`/leads/${encodeURIComponent(id)}`), l = d.lead || d.data || d;
-      const rev = K.revisar(l, { etapa: cfg.etapa, dias: cfg.dias, registro, esCA: SMS.esCA });
+      const rev = K.revisar(l, { etapa: cfg.etapa, tipo: cfg.tipo, dias: cfg.dias, registro, esCA: SMS.esCA });
       if (!rev.ok) { await sleep(300); continue; }
       n++; ver(`Ensayo ${n} de 3 con ${l.firstName || ""} ${l.lastName || ""}: creo el CMA, pongo costos en 0, publico y preparo el SMS. NO mando (tarda 1–2 minutos, no toques esa pestaña)…`);
       const r = await enviarEnLofty(l, rev.domicilio, { ensayo: true });
@@ -458,7 +464,7 @@ async function correr({ max = 0 } = {}) {
       try {
         const d = await api(`/leads/${encodeURIComponent(id)}`), lead = d.lead || d.data || d;
         seguidas = 0;
-        const rev = K.revisar(lead, { etapa: cfg.etapa, dias: cfg.dias, registro, esCA: SMS.esCA });
+        const rev = K.revisar(lead, { etapa: cfg.etapa, tipo: cfg.tipo, dias: cfg.dias, registro, esCA: SMS.esCA });
         if (!rev.ok) { await anotar(id, "omitido", rev.motivo); omitidos++; continue; }
         const cb = await Cerebro.puedo({ leadId: id, canal: "sms", robot: NOMBRE, llave: cfg.cuenta });
         if (!cb.ok) { if (cb.codigo === "error") throw Object.assign(new Error(cb.motivo), { status: cb.status, sinKey: cb.sinKey }); await anotar(id, "omitido", "Cerebro: " + cb.motivo); omitidos++; continue; }
