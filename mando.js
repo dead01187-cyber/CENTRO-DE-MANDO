@@ -96,13 +96,13 @@ function aplicarCam() {
   a.style.transform = N8N() ? `translate(${cam.x}px, ${cam.y}px) scale(${cam.s})` : "";
   const z = document.getElementById("camZoom"); if (z) z.textContent = Math.round(cam.s * 100) + "%";
   seguirCam();
-  clearTimeout(camGuardar); camGuardar = setTimeout(() => chrome.storage.local.set({ mandoCam: cam }), 400);
+  clearTimeout(camGuardar); camGuardar = setTimeout(() => chrome.storage.local.set({ mandoCam: { ...cam, v: 2 } }), 400);
 }
 function zoomEn(f, cx, cy) {
   const E = $("escena"), r = E.getBoundingClientRect();
   if (cx == null) { cx = r.width / 2; cy = r.height / 2; }
   const s2 = Math.max(.35, Math.min(2, cam.s * f));
-  cam.x = cx - (cx - cam.x) * (s2 / cam.s); cam.y = cy - (cy - cam.y) * (s2 / cam.s); cam.s = s2;
+  cam.x = cx - (cx - cam.x) * (s2 / cam.s); cam.y = cy - (cy - cam.y) * (s2 / cam.s); cam.s = s2; cam.auto = false; // el jefe escogió su zoom
   aplicarCam();
 }
 // Fluidez (v1.80.1): mientras arrastras o haces zoom, el lienzo de las líneas se mueve con la cámara
@@ -120,7 +120,12 @@ function encuadrar() { // que quepa todo el flujo en la pantalla
   const E = $("escena"), a = arbolEl(); if (!a) return;
   const w = Math.max(a.offsetWidth, a.scrollWidth), h = a.scrollHeight, W = E.clientWidth - 30, H = E.clientHeight - 30; // scrollWidth: las tarjetas se salen de la caja
   cam.s = Math.max(.35, Math.min(1, W / w, H / h));
-  cam.x = (E.clientWidth - w * cam.s) / 2; cam.y = Math.max(10, (E.clientHeight - h * cam.s) / 2);
+  cam.x = (E.clientWidth - w * cam.s) / 2; cam.y = Math.max(10, (E.clientHeight - h * cam.s) / 2); cam.auto = true; // encuadre automático
+  aplicarCam();
+  // Ajuste fino con lo que de verdad quedó en pantalla (el lienzo tiene márgenes propios): centrar y no cortar orillas
+  const ra = a.getBoundingClientRect(), re = E.getBoundingClientRect(), izq = Math.max(...[...a.querySelectorAll(".estacion, .etq-col")].map((n) => n.getBoundingClientRect().right)) - ra.left;
+  const ancho = Math.max(ra.width, izq);
+  cam.x += re.left + Math.max(12, (re.width - ancho) / 2) - ra.left; cam.y += re.top + Math.max(10, (re.height - ra.height) / 2) - ra.top;
   aplicarCam();
 }
 (() => {
@@ -141,7 +146,7 @@ function encuadrar() { // que quepa todo el flujo en la pantalla
     const dx = ev.clientX - arr.x, dy = ev.clientY - arr.y;
     if (!movio && Math.hypot(dx, dy) < 4) return;
     if (!movio) { movio = true; document.body.classList.add("arrastrando"); }
-    cam.x = arr.cx + dx; cam.y = arr.cy + dy;
+    cam.x = arr.cx + dx; cam.y = arr.cy + dy; cam.auto = false;
     if (!raf) raf = requestAnimationFrame(() => { raf = 0; aplicarCam(); });
   });
   addEventListener("mouseup", () => { if (!arr) return; arr = null; document.body.classList.remove("arrastrando"); });
@@ -155,7 +160,12 @@ function encuadrar() { // que quepa todo el flujo en la pantalla
     if (ev.ctrlKey || ev.metaKey) zoomEn(Math.exp(-ev.deltaY * 0.0025), ev.clientX - r.left, ev.clientY - r.top);
     else { cam.x -= ev.deltaX; cam.y -= ev.deltaY; aplicarCam(); }
   }, { passive: false });
-  chrome.storage.local.get("mandoCam").then(({ mandoCam }) => { if (mandoCam && mandoCam.s) { cam = mandoCam; aplicarCam(); } else setTimeout(encuadrar, 300); });
+  // Si el jefe no ha movido la cámara (o viene de un acomodo anterior de las tarjetas), se encuadra solo; y mientras siga
+  // en automático, se vuelve a encuadrar al cambiar el tamaño de la ventana o al mostrar/ocultar la bitácora.
+  chrome.storage.local.get("mandoCam").then(({ mandoCam }) => { if (mandoCam && mandoCam.s && mandoCam.auto === false && mandoCam.v === 2) { cam = mandoCam; aplicarCam(); } else setTimeout(encuadrar, 300); });
+  let reenc = 0; const reencuadrar = () => { clearTimeout(reenc); reenc = setTimeout(() => { if (cam.auto !== false) encuadrar(); }, 200); };
+  addEventListener("resize", reencuadrar);
+  if (window.ResizeObserver) new ResizeObserver(reencuadrar).observe($("escena"));
 })();
 
 $("b-tablero").onclick = () => mostrar("tb"); // Fase 5

@@ -215,7 +215,7 @@ body.n8n .etq-col { background: var(--mat); -webkit-backdrop-filter: var(--mat-b
   border: 1px solid rgba(255,255,255,.14); font-weight: 600; font-size: 12px; }
 
 /* Tarjetas de los agentes */
-body.n8n .arbol .estacion { border-radius: 14px; transition: transform .35s var(--resorte), border-color .2s var(--suave); will-change: transform; }
+body.n8n .arbol .estacion { border-radius: 14px; transition: transform .35s var(--resorte), border-color .2s var(--suave); }
 body.n8n .arbol .estacion:hover { transform: translateY(-2px); }
 body.n8n .arbol .estacion:active { transform: scale(.985); transition-duration: .12s; }
 /* Trabajando: orilla azul con un brillo que "respira" (solo opacidad: no repinta el vidrio) */
@@ -293,3 +293,27 @@ body.bitacora-oculta .lateral-izq .bit-titulo { writing-mode: vertical-rl; trans
 
 /* v1.92.3: botón "Horario SMS" en rojo cuando el horario está apagado */
 .chipbtn.horario-apagado, body.n8n .chipbtn.horario-apagado { background: rgba(239,68,68,.22) !important; border-color: rgba(239,68,68,.7) !important; color: #fecaca !important; font-weight: 700; }
+
+/* ---------- Resolución (v1.99.1): que el flujo se lea sin acercar ----------
+   Antes cabía "a lo ancho" y quedaba al 50 %: letra de 5–6 px. Ahora las tarjetas son más angostas y altas
+   (ícono y nombre arriba; cuentas y estado abajo, a todo lo ancho) y la letra es más grande, así que el
+   encuadre queda cerca del 70 %. Además se quitó "will-change: transform" de las tarjetas: obligaba al
+   navegador a pintarlas una vez y estirarlas, y por eso el texto salía borroso al hacer zoom. */
+body.n8n .arbol { grid-template-columns: auto auto repeat(8, 164px); column-gap: 22px; row-gap: 14px; }
+body.n8n .arbol .estacion { width: 164px; display: grid; grid-template-columns: 34px 1fr; column-gap: 8px; row-gap: 3px; align-items: center; padding: 9px 10px 8px; }
+body.n8n .arbol .estacion .info { display: contents; }
+body.n8n .arbol .estacion .aro { width: 34px; height: 34px; grid-row: 1; grid-column: 1; }
+body.n8n .arbol .estacion .nombre { grid-row: 1; grid-column: 2; font-size: 16px; line-height: 1.15; min-width: 0; }
+body.n8n .arbol .estacion .rol { display: block; margin: 1px 0 0; font-size: 10.5px; letter-spacing: .04em; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body.n8n .arbol .estacion .cuenta { grid-column: 1 / -1; margin: 0; font-size: 12.5px; line-height: 1.3; }
+body.n8n .arbol .estacion .cuenta b { font-size: 14px; }
+body.n8n .arbol .estacion .fila-chip { grid-column: 1 / -1; margin: 0; gap: 6px; }
+body.n8n .arbol .estacion .chip { font-size: 10px; padding: 2px 7px; }
+body.n8n .arbol .estacion .msg { font-size: 11px; }
+body.n8n .arbol .capi { width: 150px; display: flex; }
+body.n8n .arbol .capi .info { display: block; }
+body.n8n .arbol .capi .aro { width: 52px; height: 52px; }
+body.n8n .arbol .capi .nombre { font-size: 17px; }
+body.n8n .etq-col { font-size: 13px; padding: 5px 13px; }
+body.n8n .etq-etapa { font-size: 13px; letter-spacing: .1em; color: rgba(255,255,255,.72); }
+body.n8n .arbol #e-lf .aro { width: 34px; height: 34px; border-radius: 12px; }
