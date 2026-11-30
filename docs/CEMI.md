@@ -37,13 +37,17 @@ del CMA; si no, omite ese lead. Un envío solo cuenta como hecho si en el histor
   girando y luego su palomita. El último se llama "Generating Reports". Cuando están las 3, Lofty abre solo el CMA.
 - Para dejar los costos en 0 hay que entrar al paso **3 Estimate** de ese mismo CMA y volver a publicar.
 
-## Estado: falta el último paso
-Todo el motor está hecho y probado **menos los clics dentro de Lofty** después de "Send CMA". No se pueden escribir
-sin ver tu pantalla, y la regla es no improvisar. Por eso:
+## Estado: listo para el ensayo
+Todo el recorrido está programado con los botones reales de Lofty. Falta comprobarlo de punta a punta en tu Lofty:
 
-- **Empezar** está bloqueado.
-- **Probar con 1 lead (no manda)** abre la ficha de un lead, da clic en "Send CMA" y copia lo que aparece
-  (textos y botones). No da clic en ningún botón de enviar. Ese texto es lo que hace falta para terminar.
+1. **Ensayo con 1 lead (no manda):** hace TODO (crea el CMA, espera las 3 palomitas, pone los costos en 0, publica,
+   abre el SMS y escribe el texto corto) y al final da **Cancel**. Prueba hasta con 3 leads si alguno no sirve
+   (por ejemplo, "Bad Number"). Cuando sale completo, se destraban los otros dos botones.
+2. **Mandar solo a 1 lead (real):** manda un CMA de verdad al primero de la lista y se detiene. Sirve para ver el SMS.
+3. **Empezar y no parar hasta terminar:** la corrida completa.
+
+Lo que aún no se ha visto en el Lofty real: el paso **Presentation** (cómo se llama su botón para publicar) y si Lofty
+acepta que un robot escriba en los campos de costo. Si algo de eso no es como se espera, el ensayo se detiene y lo dice.
 
 ## Alcance y continuidad
 - Procesa **toda** la lista, del Last Touch más antiguo al más reciente, hasta terminarla. Sin tope de tandas ni de leads.

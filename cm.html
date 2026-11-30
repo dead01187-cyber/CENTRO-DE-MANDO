@@ -47,7 +47,7 @@
 <main>
   <div class="card hint">Cemi le manda el <b>CMA</b> (valor de su casa) por SMS a <b>todos los leads de una etapa</b>, <b>una vez cada mes</b>, usando el botón <b>Send CMA</b> de Lofty. Va del Last Touch más antiguo al más reciente y <b>no se detiene ni pregunta entre tandas</b>. Si un lead da problema lo anota, lo salta y sigue; nunca manda dos veces.</div>
   <div class="card"><b>El SMS que manda</b> <span class="hint">(uno solo por lead)</span><div class="sms" id="smsTxt"></div></div>
-  <div class="card" id="candado"><b>Falta la prueba de 1 lead.</b> <span class="hint">Cemi todavía no conoce los botones exactos de “Send CMA” en tu Lofty. Dale <b>Probar con 1 lead</b>: abre la ficha, da clic en Send CMA, <b>no manda nada</b> y te enseña lo que vio. Con eso se termina el último paso. Mientras tanto, “Empezar” queda bloqueado.</span></div>
+  <div class="card" id="candado"><b>Falta el ensayo.</b> <span class="hint">Dale <b>Ensayo con 1 lead</b>: Cemi hace todo el recorrido en Lofty (crea el CMA, espera las 3 palomitas, pone los costos en 0, publica y escribe el SMS) y al final <b>cancela: no manda nada</b>. Cuando el ensayo sale completo se destraban “Mandar solo a 1 lead” y “Empezar”.</span></div>
   <details class="card" id="ajustes" open>
     <summary>Ajustes de Cemi</summary>
     <div class="grid" style="margin-top:8px">
@@ -58,7 +58,8 @@
     </div>
     <div class="hint" id="cuentaTxt" style="margin-top:6px"></div>
   </details>
-  <div class="row"><button id="buscar" class="primary" style="flex:1">Armar la lista</button><button id="probar" class="mini">Probar con 1 lead (no manda)</button></div>
+  <div class="row"><button id="buscar" class="primary" style="flex:1">Armar la lista</button><button id="probar" class="mini">Ensayo con 1 lead (no manda)</button></div>
+  <div class="row"><button id="uno" style="flex:1" disabled>Mandar solo a 1 lead (real)</button></div>
   <div class="row"><button id="run" class="primary" style="flex:1" disabled>Empezar y no parar hasta terminar</button><button id="stop" class="mini">Parar</button></div>
   <div class="card" id="status">Listo.</div>
   <div class="nums">

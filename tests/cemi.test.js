@@ -72,7 +72,7 @@ test("costos del CMA: solo se manda si TODOS quedaron en 0 y Estimated Seller Co
   assert.ok(K.CAMPOS_COSTO.includes("Seller Commission") && K.CAMPOS_COSTO.includes("Title") && K.CAMPOS_COSTO.includes("Property Tax"));
 });
 
-test("Cemi está en el registro y en el Mando; sin calibrar NO manda (el paso final devuelve bloqueo)", () => {
+test("Cemi está en el registro y en el Mando; sin un ensayo completo NO manda", () => {
   const r = REG.ROBOTS.cm;
   assert.equal(r.nombre, "Cemi"); assert.equal(r.supervisor, "GROW"); assert.ok(r.permisos.includes("envia_sms"));
   assert.equal(REG.accion("cm", "armar").aprobacion, false);
@@ -80,6 +80,8 @@ test("Cemi está en el registro y en el Mando; sin calibrar NO manda (el paso fi
   assert.match(leer("mando.html"), /data-m="cm" id="e-cm"/); assert.match(leer("mando.html"), /<iframe id="f-cm" src="cm\.html">/);
   assert.match(leer("mando.js"), /const MODS = \[[^\]]*"cm"/);
   const js = leer("cm.js");
-  assert.match(js, /async function enviarEnLofty\([^)]*\) \{\s*return \{ estado: "bloqueo"/, "hasta calibrar, el paso final no toca nada");
+  assert.match(js, /pasoSmsEscribir, \[sms, !ensayo\]/, "el ensayo nunca manda: Send solo con mandar === true");
+  assert.match(js, /if \(mandar !== true\) \{ const c = cerrar\(\)/, "sin la orden explícita, la ventana se cierra con Cancel");
+  assert.match(js, /\$\("run"\)\.disabled = \$\("uno"\)\.disabled = corriendo \|\| !cfg\.calibrado/, "sin ensayo completo no se puede mandar");
   assert.ok(!/message\/sms\/send/.test(js), "Cemi no manda SMS por la API: solo por Send CMA");
 });

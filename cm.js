@@ -19,8 +19,8 @@
 // CAMINO EN LOFTY: ficha → Properties → ⋯ de la casa → Send CMA → Create CMA Report (Subject → Search → Estimate con
 //   todos los costos en 0 → Presentation) → "The CMA for … has been published" → globito de texto → ventana
 //   COMPARATIVE MARKET ANALYSIS (From / To / mensaje) → Send.
-// PASO FINAL ("Send CMA" en la pantalla de Lofty): está en enviarEnLofty(). Hasta que se calibre con la prueba de 1 lead,
-// devuelve "bloqueo" y el botón Empezar queda apagado: Cemi NO improvisa clics.
+// CANDADO: "Empezar" y "Mandar solo a 1 lead" quedan apagados hasta que un ENSAYO (todo el recorrido, cancelando al
+// final) salga completo en este Lofty. Si algún paso no se ve exactamente como se espera, el lead se omite: no se improvisa.
 // =====================================================================
 const K = window.CEMI_CORE;
 const $ = (id) => document.getElementById(id);
@@ -75,7 +75,7 @@ async function anotar(id, estado, motivo = "") {
 function pintar() {
   const n = K.resumen(registro, cola.ids, { dias: cfg.dias });
   $("nFaltan").textContent = n.faltan; $("nEnv").textContent = n.enviados; $("nOmi").textContent = n.omitidos + n.errores; $("nInc").textContent = n.inciertos;
-  $("candado").hidden = !!cfg.calibrado; $("run").disabled = corriendo || !cfg.calibrado || !cola.ids.length;
+  $("candado").hidden = !!cfg.calibrado; $("run").disabled = $("uno").disabled = corriendo || !cfg.calibrado || !cola.ids.length;
   document.querySelectorAll(".vistas button").forEach((b) => b.classList.toggle("on", b.dataset.v === vista));
   const ahora = Date.now(), fresco = (r) => r && ahora - r.t < cfg.dias * K.DIA;
   const de = (id) => { const r = registro[id]; return !fresco(r) ? "faltan" : r.estado === "enviado" ? "enviado" : r.estado === "incierto" || r.estado === "enviando" ? "incierto" : "omitido"; };
@@ -115,17 +115,15 @@ async function buscar() {
   finally { $("buscar").disabled = false; pintar(); }
 }
 
-// ---------- Paso final en la pantalla de Lofty ----------
-// Devuelve { estado: "enviado" | "omitido" | "incierto" | "bloqueo", motivo }.
-// SIN CALIBRAR: no se conoce el orden exacto de botones después de "Send CMA", así que no se toca nada.
-async function enviarEnLofty(/* lead, domicilio */) {
-  return { estado: "bloqueo", motivo: "falta calibrar el paso “Send CMA” con la prueba de 1 lead" };
-}
-// ---------- Prueba de 1 lead (NO manda): recorre el camino que enseñó el jefe y anota cada pantalla ----------
-// Camino: ficha del lead → pestaña "Properties" → "⋯" de la casa → "Send CMA" (tiene submenú) → asistente
-// "Create CMA Report" (Subject → Search → Estimate → Presentation) → ventana para mandar.
-// Fase 1 (en la ficha): llega hasta dar clic en Send CMA. Solo da clic en: Properties, el "⋯" y Send CMA / su opción.
-function sondaFicha(calle) {
+// ---------- El recorrido en la pantalla de Lofty (visto y medido en el Lofty real, 29-nov-2026) ----------
+// 1) FICHA: Properties → ⋯ (More Action) de la casa → Send CMA → opción "Send CMA" → letrero con 3 palomitas
+//    (ul.quick-cma-steps: Retrieving Property Information · Finding Nearby Comps · Generating Reports). Al terminar,
+//    Lofty pide abrir /admin/home/cma/guide/step5?id=… en otra pestaña; Brave la bloquea y Cemi usa esa dirección.
+// 2) ESTIMATE (…/step3?id=…): todos los costos en 0 y "Estimated Seller Cost $0" → Continue.
+// 3) PRESENTATION (…/step4): botón principal para publicar.
+// 4) PUBLICADO (…/step5): globito de texto → ventana "Comparative Market Analysis" → se cambia el texto → Send.
+// Cada paso corre DENTRO de la página y devuelve lo que vio; si algo no es exactamente lo esperado, el lead se omite.
+function pasoFicha(calle) {
   const espera = (ms) => new Promise((r) => setTimeout(r, ms));
   const visible = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== "hidden"; };
   const txt = (e) => (e.innerText || e.textContent || "").replace(/\s+/g, " ").trim();
@@ -142,7 +140,7 @@ function sondaFicha(calle) {
       const lis = [...document.querySelectorAll("li.step")].filter(visible).filter((li) => li.querySelector(".center") && li.querySelector(".right"));
       if (!lis.length) return;
       build.aparecio = true;
-      const est = lis.map((li) => { const r = li.querySelector(".right"), gira = !!r.querySelector("svg.pending, [class*=pending], [class*=loading]"); return { paso: txt(li.querySelector(".center")), hecho: !gira && r.children.length > 0, gira }; });
+      const est = lis.map((li) => { const r = li.querySelector(".right"), gira = !!r.querySelector("svg.pending"); return { paso: txt(li.querySelector(".center")), hecho: !!r.querySelector("[class*=icon-success]"), gira }; });
       const hechos = est.filter((x) => x.hecho).length;
       build.pasos = Math.max(build.pasos, lis.length); build.hechos = Math.max(build.hechos, hechos);
       if (lis.length >= 3 && hechos === lis.length) build.completo = true;
@@ -199,9 +197,10 @@ function sondaFicha(calle) {
     // Solo vale la que dice exactamente "Send CMA". Si no está (o solo hay Cloud CMA), ese lead se omite.
     const buena = ops.filter((e) => /^send cma$/i.test(txt(e)));
     if (buena.length !== 1) return { ...out, nota: ops.some((e) => /cloud/i.test(txt(e))) ? "en el menú no está “Send CMA” (solo Cloud CMA u otras): no di clic" : "no encontré la opción “Send CMA”: no di clic" };
-    build.t0 = Date.now(); const reloj = setInterval(mirarBuild, 120); // empieza a vigilar ANTES del clic
+    build.t0 = Date.now(); const reloj = setInterval(mirarBuild, 60); // empieza a vigilar ANTES del clic
+    const ojo = new MutationObserver(mirarBuild); ojo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] }); // y en cada cambio de la pantalla
     clic(buena[0].closest("li, [class*=select-item]") || buena[0]); out.pasos.push("clic en la opción “Send CMA”");
-    await esperarBuild(); clearInterval(reloj); delete build.ult;
+    await esperarBuild(); clearInterval(reloj); ojo.disconnect(); delete build.ult;
     out.buildCma = { ...build, segundos: Math.round((Date.now() - build.t0) / 100) / 10,
       resumen: build.completo ? `vi las ${build.pasos} palomitas` : build.aparecio ? `el letrero salió pero solo alcancé a ver ${build.hechos} de ${build.pasos} palomita(s) antes de que Lofty abriera el CMA` : "no vi el letrero de Build CMA" };
     out.despues = { url: location.href.slice(0, 160), dice: /create cma report/i.test(txt(document.body)) ? "ya dice Create CMA Report en esta pestaña" : "", menuSigueAbierto: [...document.querySelectorAll(".lead-property-action-dropdown-box")].some(visible),
@@ -217,174 +216,195 @@ function vigilaAbrir() {
     try { const l = JSON.parse(document.documentElement.dataset.cemiAbre || "[]"); l.push({ url: String(u || ""), bloqueada: !w, err }); document.documentElement.dataset.cemiAbre = JSON.stringify(l); } catch (e) {}
     return w; };
 }
-// Vigía de las palomitas del "Build CMA". Se pone en la pestaña del CMA EN CUANTO abre y anota, varias veces por segundo,
-// cuántas palomitas hay a la vista y junto a qué texto. Guarda lo visto en la propia página (dataset.cemiBuild).
-function vigilaBuild() {
-  if (window.__cemiBuild) return; window.__cemiBuild = true;
-  const visible = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== "hidden" && getComputedStyle(e).opacity !== "0"; };
-  const txt = (e) => (e.innerText || e.textContent || "").replace(/\s+/g, " ").trim();
-  const clase = (e) => String(e.className && e.className.baseVal !== undefined ? e.className.baseVal : e.className || "");
-  const RE = /finish|success|check|done|complete|tick|icon-right|icon-ok/i, FUERA = ".search-modal-backdrop, [class*=inbox-panel], [class*=quickbar], [class*=referral], [class*=nav-section], [class*=sidebar]";
-  const est = { max: 0, t0: Date.now(), vistas: [] }; let ult = "";
-  const mirar = () => {
-    if (!document.body) return;
-    const pal = [...document.querySelectorAll("i, span, svg, div, img")].filter((e) => RE.test(clase(e)) && !e.closest(FUERA) && visible(e)).filter((e) => { const r = e.getBoundingClientRect(); return r.width <= 48 && r.height <= 48; });
-    const filas = pal.map((e) => { let p = e.parentElement; for (let k = 0; k < 3 && p && !txt(p); k++) p = p.parentElement; return `${clase(e).slice(0, 50)} → ${p ? txt(p).slice(0, 60) : ""}`; });
-    const carga = [...document.querySelectorAll("[class*=loading], [class*=spin], [class*=progress]")].filter((e) => !e.closest(FUERA) && visible(e)).map((e) => clase(e).slice(0, 40)).slice(0, 4);
-    const letrero = [...document.querySelectorAll("*")].filter((e) => /build(ing)?\b.{0,12}cma/i.test(txt(e)) && txt(e).length < 300 && visible(e)).sort((a, b) => txt(a).length - txt(b).length)[0];
-    const foto = JSON.stringify([filas, carga, letrero ? txt(letrero).slice(0, 160) : ""]);
-    est.max = Math.max(est.max, pal.length);
-    if (foto !== ult && est.vistas.length < 14) { est.vistas.push({ s: Math.round((Date.now() - est.t0) / 100) / 10, palomitas: filas, cargando: carga, letrero: letrero ? txt(letrero).slice(0, 160) : "", html: letrero && est.vistas.filter((v) => v.html).length < 2 ? letrero.outerHTML.replace(/\s+/g, " ").replace(/ data-v-[a-z0-9]+(="")?/g, "").slice(0, 1400) : undefined }); ult = foto; }
-    est.ahora = pal.length; est.publicado = /has been published/i.test(txt(document.body));
-    try { document.documentElement.dataset.cemiBuild = JSON.stringify(est); } catch (e) {}
-  };
-  mirar(); setInterval(mirar, 300);
-}
-// Fase 2 (en el asistente "Create CMA Report"): anota la pantalla y avanza SOLO con "Next". Nunca da clic en enviar.
-function sondaAsistente() {
+// 2) Estimate: costos en 0 y Continue.
+function pasoCostos() {
   const espera = (ms) => new Promise((r) => setTimeout(r, ms));
-  const visible = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== "hidden"; };
+  const visible = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
   const txt = (e) => (e.innerText || e.textContent || "").replace(/\s+/g, " ").trim();
-  const clase = (e) => String(e.className && e.className.baseVal !== undefined ? e.className.baseVal : e.className || "").slice(0, 60);
-  const foto = () => {
-    const botones = [...document.querySelectorAll("button, [role=button], a[class*=btn], [class*=button], [class*=btn]")].filter(visible).filter((e) => !e.closest(".search-modal-backdrop, [class*=inbox-panel], [class*=quickbar], [class*=referral-card]") && !/nav-section-title|banner-cta|ask-lofty|collapse-btn|sm-kbd/.test(clase(e))).filter((e) => txt(e) && txt(e).length < 40);
-    const paso = [...document.querySelectorAll("[class*=step], [class*=Step]")].filter(visible).map(txt).filter((t) => t && t.length < 30);
-    const vent = [...document.querySelectorAll('[role=dialog], .el-dialog, [class*="dialog"], [class*="modal"], [class*="drawer"]')].filter(visible).filter((e) => txt(e).length > 10).sort((a, b) => txt(a).length - txt(b).length)[0];
-    return { url: location.href.slice(0, 140), pasos: [...new Set(paso)].slice(0, 8), activo: [...document.querySelectorAll("[class*=active], [class*=current], [class*=process]")].filter(visible).map(txt).filter((t) => /^(\d\s*)?(subject|search|estimate|presentation)$/i.test(t)).slice(0, 3),
-      titulos: [...document.querySelectorAll("h1, h2, h3, [class*=title]")].filter(visible).map(txt).filter((t) => t && t.length < 60).slice(0, 12),
-      botones: [...new Set(botones.map((e) => `<${e.tagName.toLowerCase()} class="${clase(e)}"${e.disabled ? " APAGADO" : ""}> ${txt(e)}`))].slice(0, 30),
-      campos: [...document.querySelectorAll("input, textarea, select")].filter(visible).slice(0, 30).map((e) => { let c = e.parentElement, et = ""; for (let k = 0; k < 4 && c && !et; k++, c = c.parentElement) { const l = [...c.querySelectorAll("label, [class*=label]")].map(txt).find((t) => t && t.length < 40); et = l || ""; } return `${et || "?"} = "${String(e.value).slice(0, 60)}"${e.placeholder ? ` [${e.placeholder}]` : ""}${e.type ? ` (${e.type})` : ""}`; }),
-      ventana: vent ? { clase: clase(vent), texto: txt(vent).slice(0, 900) } : null, texto: txt(document.body).slice(0, 500) };
-  };
+  const num = (v) => Number(String(v == null ? "" : v).replace(/[^0-9.]/g, "")) || 0;
   return (async () => {
-    const esAsistente = () => /create cma report|has been published/i.test(txt(document.body));
-    for (let i = 0; i < 60 && !esAsistente(); i++) await espera(500);
-    if (!esAsistente()) return { fase: "asistente", pantallas: [{ noEsElAsistente: true, url: location.href.slice(0, 160), titulo: document.title, texto: txt(document.body).slice(0, 300) }] };
-    // Las palomitas del Build CMA salen en la FICHA (fase 1), no aquí. Aquí solo se espera a que la página termine de pintar.
-    for (let k = 0; k < 40 && !/has been published/i.test(txt(document.body)); k++) await espera(500);
-    await espera(3000);
-    const visto = (() => { try { return JSON.parse(document.documentElement.dataset.cemiBuild || "{}"); } catch (e) { return {}; } })();
-    const fueraDelMenu = (e) => !e.closest(".search-modal-backdrop, [class*=inbox-panel], [class*=quickbar], [class*=referral-card]") && !/nav-section-title|banner-cta|ask-lofty|collapse-btn|sm-kbd/.test(clase(e));
-    const pantallas = [];
-    for (let n = 0; n < 6; n++) {
-      const f = foto(); pantallas.push(f); if (!n) f.iconosAlAbrir = (visto.vistas || []).slice(0, 4);
-      const b = [...document.querySelectorAll("button, [role=button], a, [class*=btn]")].filter(visible).filter(fueraDelMenu).filter((e) => txt(e) && txt(e).length < 40);
-      const peligro = b.filter((e) => /send|text|sms|email|share|publish/i.test(txt(e)));
-      const sig = b.find((e) => /^(next|next step|continue|save (&|and) next|save & continue)$/i.test(txt(e)) && !e.disabled);
-      if (/has been published/i.test(txt(document.body))) {
-        // Pantalla final: "The CMA for … has been published". El SMS se abre con el ícono del globito de texto.
-        const chicos = [...document.querySelectorAll("button, [role=button], a, i, svg, span, div")].filter(visible).filter((e) => { const r = e.getBoundingClientRect(); return r.width >= 14 && r.width <= 64 && r.height >= 14 && r.height <= 64 && !txt(e); });
-        const desc = (e) => `<${e.tagName.toLowerCase()} class="${clase(e)}"${e.getAttribute("title") ? ` title="${e.getAttribute("title")}"` : ""}${e.getAttribute("aria-label") ? ` aria="${e.getAttribute("aria-label")}"` : ""}> ${(e.querySelector && e.querySelector("use") ? e.querySelector("use").getAttribute("href") || e.querySelector("use").getAttribute("xlink:href") : "") || ""}`;
-        f.publicado = true; f.iconos = [...new Set(chicos.map(desc))].slice(0, 40);
-        const globo = chicos.filter((e) => /text|sms|message|chat|msg/i.test(desc(e)) && !/email|mail/i.test(desc(e))).filter((e) => !chicos.some((o) => o !== e && e.contains(o) && /text|sms|message|chat|msg/i.test(desc(o))));
-        f.globitos = globo.map(desc).slice(0, 6);
-        const limpio = (e, n) => e.outerHTML.replace(/\s+/g, " ").replace(/ data-v-[a-z0-9]+(="")?/g, "").replace(/ data-(dark-mod|placement|max-width|max-height|font-size|offset|show-tip|delay|is-show|manual|extra-class|wrapper-max-width)="[^"]*"/g, "").slice(0, n);
-        const tituloSms = () => [...document.querySelectorAll("*")].filter(visible).find((e) => /^comparative market analysis$/i.test(txt(e)) && !e.children.length);
-        // el globito bueno es el que está junto al sobre (icon-mail_01) y la liga (icon-link): la fila de "compartir"
-        const fila = globo.find((e) => e.parentElement && e.parentElement.parentElement && e.parentElement.parentElement.querySelector(".icon-mail_01, .icon-link")) || globo[globo.length - 1];
-        if (fila) {
-          let zona = fila; for (let k = 0; k < 4 && zona.parentElement && !zona.querySelector(".icon-mail_01"); k++) zona = zona.parentElement;
-          f.filaCompartir = limpio(zona, 1500);
-          for (const blanco of [fila, fila.parentElement, fila.parentElement && fila.parentElement.parentElement]) {
-            if (!blanco || tituloSms()) break;
-            blanco.scrollIntoView({ block: "center" }); for (const t of ["mouseenter", "mouseover", "mousedown", "mouseup"]) blanco.dispatchEvent(new MouseEvent(t, { bubbles: true })); blanco.click();
-            for (let k = 0; k < 16 && !tituloSms(); k++) await espera(500);
-          }
-          const tit = tituloSms();
-          if (tit) {
-            let v = tit; for (let k = 0; k < 8 && v.parentElement && !(v.querySelector("textarea, [contenteditable=true]") && [...v.querySelectorAll("*")].some((e) => /^send$/i.test(txt(e)))); k++) v = v.parentElement;
-            const campo = v.querySelector("textarea") || v.querySelector("[contenteditable=true]");
-            f.ventanaSms = { clase: clase(v), texto: txt(v).slice(0, 600), mensaje: campo ? (campo.value !== undefined ? campo.value : txt(campo)) : "", campo: campo ? `<${campo.tagName.toLowerCase()} class="${clase(campo)}">` : "no encontré el cuadro del mensaje",
-              botones: [...v.querySelectorAll("button, [role=button], [class*=btn]")].filter(visible).filter((e) => txt(e) && txt(e).length < 30).map((e) => `<${e.tagName.toLowerCase()} class="${clase(e)}"> ${txt(e)}`), html: limpio(v, 3500) };
-            // cerrar con Cancel (nunca Send) para poder seguir mirando el paso Estimate
-            const cancelar = [...v.querySelectorAll("button, [role=button], [class*=btn]")].filter(visible).find((e) => /^cancel$/i.test(txt(e)));
-            if (cancelar) { cancelar.click(); await espera(1500); f.ventanaSms.cerrada = "con Cancel"; }
-          } else f.ventanaSms = "di clic en el globito (y en sus contenedores) pero no se abrió la ventana COMPARATIVE MARKET ANALYSIS";
-        }
-        f.botonesPublicado = [...document.querySelectorAll("button, [role=button], [class*=btn]")].filter(visible).filter(fueraDelMenu).filter((e) => txt(e) && txt(e).length < 30).map((e) => `<${e.tagName.toLowerCase()} class="${clase(e)}"> ${txt(e)}`).slice(0, 15);
-        f.alto = "llegué a la pantalla final; NO di clic en Send"; break;
-      }
-      if (peligro.length) { f.alto = `aquí ya hay botones de mandar (${peligro.map(txt).slice(0, 5).join(" | ")}): me detengo sin tocar nada`; break; }
-      if (!sig) { f.alto = "no encontré un botón Next: me detengo"; break; }
-      f.clic = `clic en “${txt(sig)}”`; sig.scrollIntoView({ block: "center" }); sig.click(); await espera(7000);
+    let caja = null;
+    for (let i = 0; i < 60 && !(caja = document.querySelector(".step3-commission-left")); i++) await espera(500);
+    if (!caja) return { ok: false, motivo: "no llegué al paso Estimate del CMA", url: location.href.slice(0, 140) };
+    await espera(2500);
+    const mas = caja.querySelector(".step3-commission-showmore"); if (mas && /show more/i.test(txt(mas))) { mas.click(); await espera(900); }
+    const campos = () => [...caja.querySelectorAll("input.commission-rate-num-ipt, input.net-list-item-ipt")];
+    const nombre = (e) => txt((e.closest("li") || e.parentElement).querySelector(".step3-netsheet-title") || e).slice(0, 30);
+    const total = () => [...document.querySelectorAll("*")].filter(visible).map(txt).filter((t) => /^estimated seller cost\s*-?\$[\d,.]+$/i.test(t)).sort((a, b) => a.length - b.length)[0] || "";
+    const antes = campos().map((e) => `${nombre(e)}=${e.value}`), totalAntes = total();
+    const poner = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+    for (const e of campos()) {
+      if (num(e.value) === 0) continue;
+      e.scrollIntoView({ block: "center" }); e.focus(); e.select && e.select();
+      poner.call(e, "0"); e.dispatchEvent(new Event("input", { bubbles: true })); e.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true, key: "0" })); e.dispatchEvent(new Event("change", { bubbles: true }));
+      e.blur(); e.dispatchEvent(new Event("blur", { bubbles: true })); await espera(600);
     }
-    return { fase: "asistente", pantallas };
+    await espera(1800);
+    const despues = campos().map((e) => `${nombre(e)}=${e.value}`), totalDespues = total();
+    const comision = [...caja.querySelectorAll(".commission-num")].map(txt);
+    const enCero = campos().every((e) => num(e.value) === 0) && comision.every((c) => num(c) === 0) && /\$\s*0(\.0+)?$/.test(totalDespues);
+    const info = { antes, totalAntes, despues, totalDespues, comision };
+    if (!enCero) return { ok: false, motivo: `no pude dejar los costos en 0 (${totalDespues || "no pude leer Estimated Seller Cost"})`, ...info };
+    const cont = [...document.querySelectorAll(".step-control button.chime-btn.primary")].filter(visible).find((b) => /^continue$/i.test(txt(b)));
+    if (!cont || cont.disabled) return { ok: false, motivo: "no encontré el botón Continue del paso Estimate", ...info };
+    cont.click();
+    return { ok: true, ...info };
   })();
 }
-// Fase 3: el paso "Estimate" del mismo CMA (se entra por su dirección: …/cma/guide/stepN?id=…). Solo MIRA.
-function sondaEstimate() {
+// 3) Presentation: un solo clic en el botón principal, y solo si se llama como se espera.
+function pasoPresentacion() {
   const espera = (ms) => new Promise((r) => setTimeout(r, ms));
-  const visible = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== "hidden"; };
+  const visible = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
   const txt = (e) => (e.innerText || e.textContent || "").replace(/\s+/g, " ").trim();
-  const clase = (e) => String(e.className && e.className.baseVal !== undefined ? e.className.baseVal : e.className || "").slice(0, 70);
-  const limpio = (e, n) => e.outerHTML.replace(/\s+/g, " ").replace(/ data-v-[a-z0-9]+(="")?/g, "").replace(/ data-(dark-mod|placement|max-width|max-height|font-size|offset|show-tip|delay|is-show|manual|extra-class|wrapper-max-width)="[^"]*"/g, "").replace(/ style="[^"]*"/g, "").slice(0, n);
   return (async () => {
-    for (let i = 0; i < 50 && !/create cma report/i.test(txt(document.body)); i++) await espera(500);
-    await espera(6000);
-    const tit = [...document.querySelectorAll("*")].filter(visible).find((e) => /^estimated selling cost$/i.test(txt(e)));
-    let caja = tit; for (let k = 0; k < 6 && caja && caja.parentElement && caja.querySelectorAll("input").length < 4; k++) caja = caja.parentElement;
-    const zona = [...document.querySelectorAll("*")].filter(visible).find((e) => /^create cma report$/i.test(txt(e)));
-    let raiz = zona; for (let k = 0; k < 6 && raiz && raiz.parentElement && raiz.querySelectorAll("button, [class*=btn]").length < 2; k++) raiz = raiz.parentElement;
-    const bots = [...(raiz || document).querySelectorAll("button, [role=button], [class*=btn]")].filter(visible).filter((e) => txt(e) && txt(e).length < 30 && !/nav-section-title|banner-cta|ask-lofty/.test(clase(e)));
-    return { url: location.href.slice(0, 160), esEstimate: !!tit, titulos: [...document.querySelectorAll("h1, h2, h3, [class*=title]")].filter(visible).map(txt).filter((t) => t && t.length < 50 && !/^(copilots|crm|sales|content studio|marketing|automation|website|reporting|jump to)$/i.test(t)).slice(0, 12),
-      campos: [...(caja || document).querySelectorAll("input, textarea")].filter(visible).slice(0, 30).map((e) => { let c = e.parentElement, et = ""; for (let k = 0; k < 5 && c && !et; k++, c = c.parentElement) { const l = [...c.querySelectorAll("label, [class*=label], [class*=title]")].map(txt).find((t) => t && t.length < 40); et = l || ""; } return `${et || "?"} = "${String(e.value).slice(0, 40)}"${e.placeholder ? ` [${e.placeholder}]` : ""} <${e.tagName.toLowerCase()} class="${clase(e)}">`; }),
-      netSheets: [...document.querySelectorAll("*")].filter(visible).filter((e) => /^estimated seller cost\b/i.test(txt(e)) && txt(e).length < 60).map(txt).slice(0, 2),
-      botones: [...new Set(bots.map((e) => `<${e.tagName.toLowerCase()} class="${clase(e)}"${e.disabled ? " APAGADO" : ""}> ${txt(e)}`))].slice(0, 20),
-      costosHtml: caja ? limpio(caja, 7000) : "", pieHtml: bots.length ? limpio(bots[bots.length - 1].parentElement, 900) : "" };
+    for (let i = 0; i < 40 && !document.querySelector(".step-control"); i++) await espera(500);
+    await espera(3500);
+    if (/has been published/i.test(txt(document.body))) return { ok: true, yaPublicado: true };
+    const bots = [...document.querySelectorAll(".step-control button")].filter(visible), nombres = bots.map(txt);
+    const b = bots.find((x) => /chime-btn/.test(x.className) && /primary/.test(x.className) && /^(continue|publish|publish report|publish cma|next|finish|generate|generate report|save (&|and) publish)$/i.test(txt(x)));
+    if (!b || b.disabled) return { ok: false, motivo: `en Presentation no reconocí el botón para publicar (vi: ${nombres.join(" | ") || "ninguno"})`, botones: nombres };
+    b.click();
+    return { ok: true, clic: txt(b), botones: nombres };
   })();
 }
+// 4a) Publicado: abre la ventana del SMS y dice qué trae. No escribe ni manda.
+function pasoSmsAbrir() {
+  const espera = (ms) => new Promise((r) => setTimeout(r, ms));
+  const visible = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+  const txt = (e) => (e ? e.innerText || e.textContent || "" : "").replace(/\s+/g, " ").trim();
+  const ventana = () => [...document.querySelectorAll(".pop-container")].filter(visible).find((p) => /^comparative market analysis$/i.test(txt(p.querySelector(".pop-title .title"))));
+  return (async () => {
+    for (let i = 0; i < 60 && !/has been published/i.test(txt(document.body)); i++) await espera(500);
+    if (!/has been published/i.test(txt(document.body))) return { ok: false, motivo: "el CMA no llegó a “has been published”", url: location.href.slice(0, 140) };
+    await espera(2500);
+    const globo = document.querySelector(".opt .icon-chat_01");
+    if (!globo || !visible(globo)) return { ok: false, motivo: "no encontré el globito de texto en la pantalla del CMA publicado" };
+    for (const b of [globo, globo.parentElement]) { if (ventana()) break; b.scrollIntoView({ block: "center" }); b.click(); for (let k = 0; k < 16 && !ventana(); k++) await espera(500); }
+    const v = ventana();
+    if (!v) return { ok: false, motivo: "di clic en el globito pero no se abrió la ventana del SMS" };
+    await espera(1500);
+    const campo = v.querySelector(".chime-input.textarea textarea, textarea") || v.querySelector("[contenteditable=true], [contenteditable='']");
+    return { ok: true, de: txt(v.querySelector(".call-id-number .number")), para: txt(v.querySelector(".send-to .crm-com-select-phone-text")), aviso: [...v.querySelectorAll(".state-tip")].filter(visible).map(txt).join(" "),
+      mensaje: campo ? (campo.value !== undefined ? campo.value : campo.innerText) : "", campo: campo ? (campo.tagName === "TEXTAREA" ? "textarea" : "editable") : "" };
+  })();
+}
+// 4b) Escribe el texto corto y, solo si mandar === true, da clic en Send. Si no, cierra con Cancel.
+function pasoSmsEscribir(sms, mandar) {
+  const espera = (ms) => new Promise((r) => setTimeout(r, ms));
+  const visible = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+  const txt = (e) => (e ? e.innerText || e.textContent || "" : "").replace(/\s+/g, " ").trim();
+  const ventana = () => [...document.querySelectorAll(".pop-container")].filter(visible).find((p) => /^comparative market analysis$/i.test(txt(p.querySelector(".pop-title .title"))));
+  const plano = (t) => String(t || "").replace(/\s+/g, " ").trim();
+  return (async () => {
+    const v = ventana(); if (!v) return { ok: false, motivo: "la ventana del SMS ya no estaba abierta" };
+    const campo = v.querySelector(".chime-input.textarea textarea, textarea") || v.querySelector("[contenteditable=true], [contenteditable='']");
+    if (!campo) return { ok: false, motivo: "no encontré el cuadro del mensaje" };
+    const leer = () => (campo.value !== undefined ? campo.value : campo.innerText);
+    campo.focus();
+    if (campo.tagName === "TEXTAREA") { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(campo, sms); campo.dispatchEvent(new Event("input", { bubbles: true })); campo.dispatchEvent(new Event("change", { bubbles: true })); }
+    else { const sel = getSelection(), r = document.createRange(); r.selectNodeContents(campo); sel.removeAllRanges(); sel.addRange(r); document.execCommand("insertText", false, sms); campo.dispatchEvent(new Event("input", { bubbles: true })); }
+    await espera(1200);
+    const quedo = leer(), cuenta = (txt(v).match(/(\d+)\s*\/\s*160/) || [])[1] || "";
+    const cerrar = () => { const c = [...v.querySelectorAll("button.chime-btn")].filter(visible).find((b) => /^cancel$/i.test(txt(b))); if (c) c.click(); return !!c; };
+    if (plano(quedo) !== plano(sms)) { cerrar(); return { ok: false, motivo: "Lofty no aceptó el texto corto en el cuadro del mensaje; cerré sin mandar", quedo: quedo.slice(0, 200) }; }
+    if ([...v.querySelectorAll(".state-tip")].filter(visible).length) { const a = [...v.querySelectorAll(".state-tip")].map(txt).join(" "); cerrar(); return { ok: false, motivo: `Lofty avisa: ${a}`, quedo }; }
+    if (mandar !== true) { const c = cerrar(); await espera(800); return { ok: true, ensayo: true, quedo, cuenta, cerrada: c }; }
+    const send = [...v.querySelectorAll("button.chime-btn.primary")].filter(visible).find((b) => /^send$/i.test(txt(b)));
+    if (!send || send.disabled) { cerrar(); return { ok: false, motivo: "el botón Send no estaba disponible; cerré sin mandar", quedo }; }
+    send.click();
+    for (let k = 0; k < 40 && ventana(); k++) await espera(500);
+    const avisos = [...document.querySelectorAll("[class*=toast], [class*=message-box], [class*=notify], .el-message")].filter(visible).map(txt).filter(Boolean).slice(0, 3);
+    return { ok: true, clicEnSend: true, cerro: !ventana(), quedo, cuenta, avisos };
+  })();
+}
+
+// Orquesta el recorrido. Devuelve { estado: "enviado" | "omitido" | "incierto" | "bloqueo" | "ensayo", motivo, traza }.
+// ensayo:true hace TODO (crea el CMA, pone costos en 0, publica, escribe el texto) pero cierra con Cancel: no manda.
+async function enviarEnLofty(lead, dom, { ensayo = false } = {}) {
+  const traza = { lead: String(lead.leadId), domicilio: dom.calle, pasos: [] };
+  const sale = (estado, motivo) => ({ estado, motivo, traza });
+  const enPagina = async (tabId, func, args = []) => { const [r] = await chrome.scripting.executeScript({ target: { tabId }, func, args }); return (r && r.result) || {}; };
+  const esperarUrl = async (tabId, re, seg) => { for (let k = 0; k < seg * 2; k++) { const x = await chrome.tabs.get(tabId).catch(() => null); if (!x) return ""; if (re.test(x.url || "")) return x.url; await sleep(500); } return ""; };
+  let t = null, toco = false;
+  try {
+    t = await abrirPestana(`https://crm.lofty.com/admin/home/detail?leadId=${lead.leadId}&type=all`, "nuevos");
+    const antes = new Set((await chrome.tabs.query({})).map((x) => x.id));
+    await chrome.scripting.executeScript({ target: { tabId: t.id }, world: "MAIN", func: vigilaAbrir }).catch(() => {});
+    // 1) ficha → Send CMA → 3 palomitas
+    const f = await enPagina(t.id, pasoFicha, [dom.calle]);
+    traza.ficha = { pasos: f.pasos, nota: f.nota, build: f.buildCma && { resumen: f.buildCma.resumen, segundos: f.buildCma.segundos, vistas: (f.buildCma.vistas || []).map((v) => v.pasos.map((p) => (p.hecho ? "✓" : p.gira ? "…" : "·")).join("")) } };
+    if (f.bloqueo) return sale("bloqueo", f.bloqueo);
+    if (f.nota) return sale("omitido", f.nota);
+    let pedidas = []; try { pedidas = JSON.parse((f.despues || {}).abre || "[]"); } catch (e) {}
+    const nueva = (await chrome.tabs.query({})).find((x) => !antes.has(x.id)); // por si Brave SÍ dejó abrir la pestaña
+    const direccion = (pedidas.find((x) => /\/cma\/guide\/step\d+\?id=/.test(x.url || "")) || {}).url || (nueva && (nueva.url || nueva.pendingUrl)) || "";
+    if (nueva) await chrome.tabs.remove(nueva.id).catch(() => {});
+    const b = f.buildCma || {};
+    // Las 3 palomitas: o se vieron las 3, o se vieron 2 con la tercera girando y Lofty mismo dio por terminado el CMA
+    // (pidió abrirlo): Lofty quita el letrero en el mismo instante en que pone la tercera.
+    const listo = b.completo || (b.pasos >= 3 && b.hechos >= 2 && /step\d+\?id=/.test(direccion));
+    if (!listo) return sale("omitido", `error al crear el CMA: ${b.resumen || "no vi el letrero Build CMA"}`);
+    const m = new URL(direccion, "https://crm.lofty.com/").href.match(/^(.*\/cma\/guide\/)step\d+(\?id=[^&#]+)/);
+    if (!m) return sale("omitido", "Lofty no dio la dirección del CMA");
+    traza.cma = m[2];
+    // 2) Estimate: costos en 0
+    await chrome.tabs.update(t.id, { url: `${m[1]}step3${m[2]}`, active: true }); await sleep(3500);
+    const c = await enPagina(t.id, pasoCostos); traza.costos = c;
+    if (!c.ok) return sale("omitido", c.motivo);
+    // 3) Presentation → publicar
+    if (!(await esperarUrl(t.id, /\/cma\/guide\/step[45]\?/, 40))) return sale("omitido", "después de Continue el CMA no pasó a Presentation");
+    await sleep(1500);
+    const p = await enPagina(t.id, pasoPresentacion); traza.presentacion = p;
+    if (!p.ok) return sale("omitido", p.motivo);
+    if (!(await esperarUrl(t.id, /\/cma\/guide\/step5\?/, 60))) return sale("omitido", "el CMA no se volvió a publicar después de poner los costos en 0");
+    await sleep(1500);
+    // 4) SMS
+    const a = await enPagina(t.id, pasoSmsAbrir); traza.sms = a;
+    if (!a.ok) return sale("omitido", a.motivo);
+    const cancelar = () => enPagina(t.id, () => { const b = [...document.querySelectorAll(".pop-container button.chime-btn")].find((x) => /^cancel$/i.test((x.innerText || "").trim())); if (b) b.click(); }).catch(() => {});
+    if (K.numeroMalo(a.aviso)) { await cancelar(); return sale("omitido", `Lofty dice que el teléfono no sirve (${a.aviso.slice(0, 80)})`); }
+    if (a.aviso) { await cancelar(); return sale("omitido", `Lofty avisa en la ventana del SMS: ${a.aviso.slice(0, 100)}`); }
+    if (!K.paraOk(a.para, lead.phones || [])) { await cancelar(); return sale("omitido", `el destinatario de la ventana (${a.para || "vacío"}) no es un teléfono de este lead`); }
+    if (!SMS.esCA(a.para)) { await cancelar(); return sale("omitido", "el teléfono que escogió Lofty no es de California"); }
+    const sms = K.armarSms(a.mensaje);
+    if (!sms) { await cancelar(); return sale("omitido", "el mensaje de Lofty no trae (un solo) enlace del CMA"); }
+    traza.smsFinal = sms;
+    toco = !ensayo; // a partir de aquí un fallo ya no se puede dar por "no mandado"
+    const e = await enPagina(t.id, pasoSmsEscribir, [sms, !ensayo]); traza.envio = e;
+    if (!e.ok) { toco = false; return sale("omitido", e.motivo); }
+    if (e.ensayo) return sale("ensayo", `ensayo completo: costos en $0, CMA publicado y texto listo (${e.cuenta || "?"}/160). Cerré con Cancel: NO se mandó.`);
+    return e.cerro ? sale("enviado", "") : sale("incierto", "di clic en Send pero la ventana no se cerró");
+  } catch (err) {
+    return sale(toco ? "incierto" : "omitido", `${toco ? "error justo al mandar" : "error en la pantalla de Lofty"}: ${err.message}`);
+  } finally { if (t && !ensayo) await chrome.tabs.remove(t.id).catch(() => {}); }
+}
+
+// ---------- Ensayo con 1 lead (NO manda): hace todo el recorrido y cancela al final ----------
 async function probar() {
   if (corriendo) return;
   await guardarCfg(); $("probar").disabled = true;
   try {
     if (!cola.ids.length && !(await buscar())) return;
-    let lead = null, rev = null;
-    for (const id of cola.ids.slice(0, 60)) { // el primero de la lista al que sí le toca
+    const intentos = []; let listo = false, n = 0;
+    for (const id of cola.ids) {
+      if (n >= 3) break; // como mucho 3 leads (cada intento deja un CMA creado en Lofty)
       const d = await api(`/leads/${encodeURIComponent(id)}`), l = d.lead || d.data || d;
-      rev = K.revisar(l, { etapa: cfg.etapa, dias: cfg.dias, registro, esCA: SMS.esCA }); if (rev.ok) { lead = l; break; }
-      await sleep(300);
+      const rev = K.revisar(l, { etapa: cfg.etapa, dias: cfg.dias, registro, esCA: SMS.esCA });
+      if (!rev.ok) { await sleep(300); continue; }
+      n++; ver(`Ensayo ${n} de 3 con ${l.firstName || ""} ${l.lastName || ""}: creo el CMA, pongo costos en 0, publico y preparo el SMS. NO mando (tarda 1–2 minutos, no toques esa pestaña)…`);
+      const r = await enviarEnLofty(l, rev.domicilio, { ensayo: true });
+      intentos.push({ nombre: `${l.firstName || ""} ${l.lastName || ""}`.trim(), estado: r.estado, motivo: r.motivo, ...r.traza });
+      if (r.estado === "ensayo") { listo = true; break; }
+      if (r.estado === "bloqueo") break;
     }
-    if (!lead) { decir("Cemi: no encontré un lead al que le toque CMA para hacer la prueba."); return; }
-    ver(`Prueba con ${lead.firstName || ""} ${lead.lastName || ""}: Properties → ⋯ → Send CMA → asistente. No mando nada (tarda cerca de 1 minuto)…`);
-    const t = await abrirPestana(`https://crm.lofty.com/admin/home/detail?leadId=${lead.leadId}&type=all`, "nuevos");
-    await chrome.tabs.update(t.id, { active: true }).catch(() => {});
-    const antes = new Set((await chrome.tabs.query({})).map((x) => x.id));
-    await chrome.scripting.executeScript({ target: { tabId: t.id }, world: "MAIN", func: vigilaAbrir }).catch(() => {});
-    const [r1] = await chrome.scripting.executeScript({ target: { tabId: t.id }, func: sondaFicha, args: [rev.domicilio.calle] });
-    const ficha = (r1 && r1.result) || { nota: "la ficha no contestó" };
-    const diag = { version: chrome.runtime.getManifest().version, lead: String(lead.leadId), domicilio: rev.domicilio, bloqueo: ficha.bloqueo, ficha, asistente: [] };
-    if (!ficha.bloqueo && !ficha.nota) {
-      // El asistente puede abrir en OTRA pestaña. Se espera hasta 20 s; si el navegador bloqueó la ventana (el clic lo dio un robot),
-      // se abre aquí mismo la dirección que Lofty pidió.
-      let nueva = null;
-      for (let k = 0; k < 20 && !nueva; k++) { await sleep(1000); nueva = (await chrome.tabs.query({})).find((x) => !antes.has(x.id)); }
-      let pedidas = []; try { pedidas = JSON.parse((ficha.despues || {}).abre || "[]"); } catch (e) {}
-      const bloqueada = pedidas.find((x) => x.bloqueada && x.url);
-      diag.pestanas = { nueva: nueva ? (nueva.url || nueva.pendingUrl || "(sin dirección todavía)").slice(0, 160) : "", pedidasPorLofty: pedidas };
-      if (!nueva && bloqueada) { nueva = await chrome.tabs.create({ url: new URL(bloqueada.url, "https://crm.lofty.com/").href, windowId: t.windowId, active: true }); diag.pestanas.abiertaPorCemi = true; }
-      const tid = nueva ? nueva.id : t.id; diag.asistenteEnPestanaNueva = !!nueva;
-      for (let k = 0; k < 12; k++) { // el vigía de palomitas entra lo antes posible (se reintenta mientras la página arranca)
-        try { await chrome.scripting.executeScript({ target: { tabId: tid }, func: vigilaBuild, injectImmediately: true }); break; } catch (e) { await sleep(400); }
-      }
-      if (nueva) await chrome.tabs.update(tid, { active: true }).catch(() => {});
-      for (let v = 0; v < 4; v++) { // si la página se recarga entre pasos, se vuelve a mirar desde donde quedó
-        try { const [r2] = await chrome.scripting.executeScript({ target: { tabId: tid }, func: sondaAsistente }); if (r2 && r2.result) { diag.asistente.push(...r2.result.pantallas); break; } }
-        catch (e) { diag.asistente.push({ recarga: e.message }); await sleep(5000); }
-      }
-      // Paso Estimate (costos en 0): se entra por dirección. Se prueba step3 y, si no es, step4 y step2.
-      const cmaUrl = (await chrome.tabs.get(tid).catch(() => ({}))).url || "", m = cmaUrl.match(/^(.*\/cma\/guide\/)step\d+(\?id=[^&#]+)/);
-      diag.estimate = [];
-      const sinPalomitas = false;
-      if (m && !sinPalomitas) for (const n of [3, 4, 2]) {
-        await chrome.tabs.update(tid, { url: `${m[1]}step${n}${m[2]}` }); await sleep(4000);
-        try { const [r3] = await chrome.scripting.executeScript({ target: { tabId: tid }, func: sondaEstimate }); const e = (r3 && r3.result) || {}; diag.estimate.push({ paso: n, ...e }); if (e.esEstimate) break; }
-        catch (e) { diag.estimate.push({ paso: n, error: e.message }); }
-      }
-    }
+    const diag = { version: chrome.runtime.getManifest().version, resultado: listo ? "ENSAYO COMPLETO" : "el ensayo no llegó al final", intentos };
     $("diag").textContent = JSON.stringify(diag, null, 2); $("diagCaja").hidden = false;
     await chrome.storage.local.set({ cmDiag: { t: Date.now(), ...diag } });
-    decir(diag.bloqueo ? `Cemi (prueba): ${diag.bloqueo}. Abre Lofty en Brave con la cuenta correcta y vuelve a probar.` : `Cemi (prueba): listo, no mandé nada${ficha.nota ? ` (${ficha.nota})` : ""}. Copia lo que vi (botón “Copiar”) y pásaselo a Claude. Dejé la pestaña abierta: ciérrala sin mandar.`, diag.bloqueo ? "error" : undefined);
-  } catch (e) { decir(`Cemi (prueba): no pude hacer la prueba: ${e.message}`, "error"); }
+    if (listo) { cfg.calibrado = true; await chrome.storage.local.set({ cmConfig: cfg }); pintar(); }
+    const u = intentos[intentos.length - 1] || {};
+    decir(listo ? `Cemi (ensayo): salió completo con ${u.nombre}: costos en $0, CMA publicado y texto corto listo. NO se mandó nada. Ya puedes usar “Mandar solo a 1 lead” para ver el SMS real.`
+      : `Cemi (ensayo): no llegó al final (${u.motivo || "sin leads que probar"}). No se mandó nada. Copia lo que vi y pásaselo a Claude.`, listo ? undefined : "error");
+  } catch (e) { decir(`Cemi (ensayo): no pude hacerlo: ${e.message}`, "error"); }
   finally { $("probar").disabled = false; }
 }
 $("copiar").onclick = async () => { try { await navigator.clipboard.writeText($("diag").textContent); ver("Copiado. Pégaselo a Claude."); } catch (e) { ver("No pude copiar: selecciona el texto y cópialo a mano."); } };
@@ -404,8 +424,9 @@ async function bloqueoGeneral(motivo, i) {
   decir(txt, "error"); window.robot && robot.set("ayuda", `Bloqueo: ${motivo}`);
   await chrome.storage.local.set({ cmBloqueo: { t: Date.now(), motivo, i, faltan: n.faltan } });
 }
-async function correr() {
+async function correr({ max = 0 } = {}) {
   if (corriendo) return;
+  let intentados = 0;
   await guardarCfg();
   if (!cfg.calibrado) { decir("Cemi: falta la prueba de 1 lead; todavía no puedo mandar."); return; }
   if (!cola.ids.length && !(await buscar())) return;
@@ -435,6 +456,7 @@ async function correr() {
         if (!cb.ok) { if (cb.codigo === "error") throw Object.assign(new Error(cb.motivo), { status: cb.status, sinKey: cb.sinKey }); await anotar(id, "omitido", "Cerebro: " + cb.motivo); omitidos++; continue; }
         const t0 = Date.now();
         await anotar(id, "enviando");
+        intentados++;
         let r; try { r = await window.Cemi.enviar(lead, rev.domicilio); } catch (e) { r = { estado: "incierto", motivo: "error a medio envío: " + e.message }; }
         if (r.estado === "bloqueo") { delete registro[id]; await guardarRegistro(); await bloqueoGeneral(r.motivo, i); bloqueado = true; break; }
         if (r.estado === "omitido") { await anotar(id, "omitido", r.motivo); omitidos++; }
@@ -451,6 +473,7 @@ async function correr() {
         await anotar(id, "error", e.message); omitidos++;
       }
       if (i % 5 === 0) pintar();
+      if (max && intentados >= max) { parar = true; break; } // "Mandar solo a 1 lead"
     }
     if (!bloqueado) {
       const n = K.resumen(registro, cola.ids, { dias: cfg.dias });
@@ -461,7 +484,8 @@ async function correr() {
   } finally { corriendo = false; const n = K.resumen(registro, cola.ids, { dias: cfg.dias }); await chrome.storage.local.set({ cmRes: { t: Date.now(), ...n, corriendo: false } }); pintar(); }
 }
 
-$("buscar").onclick = buscar; $("probar").onclick = probar; $("run").onclick = correr;
+$("buscar").onclick = buscar; $("probar").onclick = probar; $("run").onclick = () => correr();
+$("uno").onclick = () => correr({ max: 1 });
 $("stop").onclick = () => { parar = true; ver("Parando al terminar este lead…"); };
 window.Cemi = { enviar: enviarEnLofty, pausaMs: () => 45000 + Math.random() * 45000, buscar, correr, probar };
 // "Seguir solo": cada hora revisa si hay leads a los que ya les toca (rearmando la lista una vez al día)
