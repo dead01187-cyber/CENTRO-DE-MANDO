@@ -83,6 +83,13 @@ function acomodarGrafo(nodos, enlaces) {
   for (const p of P) { p.x = 120 + (p.x - (x0 + x1) / 2) * k; p.y = 120 + (p.y - (y0 + y1) / 2) * k; }
   return { P, grado };
 }
+// El grafo está vivo (v1.103.0):
+//   1. cada punto se mece por su cuenta y las líneas lo siguen;
+//   2. al abrir, los puntos salen del centro y se acomodan con un rebote;
+//   3. al pasar el mouse por un punto se iluminan él y sus notas enlazadas, y el resto se atenúa (como en Obsidian);
+//   4. mientras está conectado, pulsos suaves recorren las líneas desde el centro.
+// Se anima a ~30 cuadros por segundo y solo mientras la pestaña está a la vista; con "reducir movimiento" queda quieto.
+let grafoVivo = null;
 function pintarGrafo(g) {
   const svg = document.getElementById("obGrafo"); if (!svg) return;
   const real = g && Array.isArray(g.nodos) && g.nodos.length;
@@ -93,11 +100,57 @@ function pintarGrafo(g) {
   const con = new Set(enlaces.flat()); enlaces = [...enlaces, ...nodos.slice(0, c).map((n, i) => (n.g === "capi" || !con.has(i) ? [c, i] : null)).filter(Boolean)];
   { const g0 = nodos.map(() => 0); for (const [x, y] of enlaces) { g0[x]++; g0[y]++; } // y a la nota más enlazada de las guías (su índice), para que todo sea un solo cerebro
     let hub = -1; nodos.forEach((n, i) => { if (n.g === "guia" && g0[i] > 2 && (hub < 0 || g0[i] > g0[hub])) hub = i; }); if (hub >= 0) enlaces.push([c, hub]); }
-  const { P, grado } = acomodarGrafo(nodos, enlaces), esc = (t) => String(t).replace(/[&<>"]/g, (x) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[x]));
+  const { P, grado } = acomodarGrafo(nodos, enlaces), NS = "http://www.w3.org/2000/svg";
+  const crea = (tag, attrs, padre) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); padre.appendChild(e); return e; };
+  svg.textContent = ""; svg.classList.remove("foco");
+  const capaL = crea("g", {}, svg), capaP = crea("g", { class: "pulsos" }, svg), capaN = crea("g", {}, svg);
+  crea("circle", { class: "onda", cx: 120, cy: 120, r: 8 }, capaP);
+  const lineas = enlaces.map(() => crea("line", {}, capaL));
+  const puntos = nodos.map((n, i) => { const e = crea("circle", { class: n.g, r: n.g === "centro" ? 7 : Math.min(6, 2.6 + grado[i] * .5).toFixed(1), "data-i": i }, capaN);
+    if (n.t) crea("title", {}, e).textContent = n.t; return e; });
   const pocos = nodos.length <= 9;
-  svg.innerHTML = `<g class="flota">` + enlaces.map(([a, b]) => `<line x1="${P[a].x.toFixed(1)}" y1="${P[a].y.toFixed(1)}" x2="${P[b].x.toFixed(1)}" y2="${P[b].y.toFixed(1)}"/>`).join("") +
-    nodos.map((n, i) => `<circle class="${n.g}" cx="${P[i].x.toFixed(1)}" cy="${P[i].y.toFixed(1)}" r="${n.g === "centro" ? 7 : Math.min(6, 2.6 + grado[i] * .5).toFixed(1)}">${n.t ? `<title>${esc(n.t)}</title>` : ""}</circle>` +
-      (n.t && n.g !== "centro" && pocos ? `<text x="${P[i].x.toFixed(1)}" y="${(P[i].y + 13).toFixed(1)}">${esc(n.t.slice(0, 18))}</text>` : "")).join("") + `</g>`; // con muchas notas, el nombre sale al pasar el mouse (como en Obsidian)
+  const letreros = nodos.map((n) => (n.t && n.g !== "centro" && pocos ? Object.assign(crea("text", {}, capaN), { textContent: n.t.slice(0, 18) }) : null));
+  const letreroFoco = crea("text", { class: "foco-txt" }, capaN);
+  const vecinos = nodos.map(() => new Set()); enlaces.forEach(([a, b], k) => { vecinos[a].add(b); vecinos[b].add(a); });
+  // cada punto tiene su propio vaivén (siempre igual para la misma nota)
+  let sem = 11; const azar = () => (sem = (sem * 16807) % 2147483647) / 2147483647;
+  const vai = nodos.map((n) => ({ fx: azar() * 6.28, fy: azar() * 6.28, vx: .5 + azar() * .7, vy: .5 + azar() * .7, amp: n.g === "centro" ? 1.2 : 2 + azar() * 2.4, retraso: azar() * 420 }));
+  const pulsos = Array.from({ length: Math.min(5, Math.max(2, Math.round(enlaces.length / 9))) }, () => ({ k: Math.floor(azar() * enlaces.length), t: azar(), v: .35 + azar() * .35, e: crea("circle", { class: "pulso", r: 1.8 }, capaP) }));
+  const X = P.map((p) => p.x), Y = P.map((p) => p.y);
+  const vida = { svg, nodos, enlaces, P, X, Y, lineas, puntos, letreros, letreroFoco, vecinos, vai, pulsos, centro: c, t0: performance.now(), foco: -1, quieto: matchMedia("(prefers-reduced-motion: reduce)").matches };
+  grafoVivo = vida;
+  const colocar = (ms) => {
+    const seg = ms / 1000, v = vida;
+    for (let i = 0; i < v.P.length; i++) {
+      const a = v.vai[i], k = v.quieto ? 1 : Math.max(0, Math.min(1, (ms - a.retraso) / 950)), rebote = 1 + 2.2 * Math.pow(k - 1, 3) + 1.2 * Math.pow(k - 1, 2); // easeOutBack: sale del centro y rebota
+      const mx = v.quieto ? 0 : Math.sin(seg * a.vx + a.fx) * a.amp, my = v.quieto ? 0 : Math.cos(seg * a.vy + a.fy) * a.amp;
+      v.X[i] = 120 + (v.P[i].x - 120) * rebote + mx * k; v.Y[i] = 120 + (v.P[i].y - 120) * rebote + my * k;
+      v.puntos[i].setAttribute("cx", v.X[i].toFixed(1)); v.puntos[i].setAttribute("cy", v.Y[i].toFixed(1));
+      if (v.letreros[i]) { v.letreros[i].setAttribute("x", v.X[i].toFixed(1)); v.letreros[i].setAttribute("y", (v.Y[i] + 13).toFixed(1)); }
+    }
+    v.enlaces.forEach(([a, b], k) => { const l = v.lineas[k]; l.setAttribute("x1", v.X[a].toFixed(1)); l.setAttribute("y1", v.Y[a].toFixed(1)); l.setAttribute("x2", v.X[b].toFixed(1)); l.setAttribute("y2", v.Y[b].toFixed(1)); });
+    const on = v.svg.closest(".estacion").classList.contains("conectada") && !v.quieto;
+    for (const p of v.pulsos) { // pulsos que viajan por las líneas (solo conectado)
+      if (!on || !v.enlaces.length) { p.e.setAttribute("opacity", 0); continue; }
+      p.t += p.v / 30; if (p.t >= 1) { p.t = 0; p.k = Math.floor(Math.random() * v.enlaces.length); }
+      const [a, b] = v.enlaces[p.k], de = a === v.centro || b !== v.centro ? a : b, hacia = de === a ? b : a; // del centro hacia afuera cuando toca al centro
+      p.e.setAttribute("cx", (v.X[de] + (v.X[hacia] - v.X[de]) * p.t).toFixed(1)); p.e.setAttribute("cy", (v.Y[de] + (v.Y[hacia] - v.Y[de]) * p.t).toFixed(1));
+      p.e.setAttribute("opacity", (Math.sin(p.t * Math.PI) * .9).toFixed(2));
+    }
+    if (v.foco >= 0) { v.letreroFoco.setAttribute("x", Math.max(34, Math.min(206, v.X[v.foco])).toFixed(1)); v.letreroFoco.setAttribute("y", (v.Y[v.foco] < 22 ? v.Y[v.foco] + 16 : v.Y[v.foco] - 9).toFixed(1)); }
+  };
+  colocar(vida.quieto ? 2000 : 0);
+  // 3) resaltar al pasar el mouse
+  const enfocar = (i) => {
+    vida.foco = i; svg.classList.toggle("foco", i >= 0);
+    vida.puntos.forEach((p, k) => p.classList.toggle("viva", i >= 0 && (k === i || vida.vecinos[i].has(k))));
+    vida.enlaces.forEach(([a, b], k) => vida.lineas[k].classList.toggle("viva", i >= 0 && (a === i || b === i)));
+    vida.letreroFoco.textContent = i >= 0 ? (vida.nodos[i].t || "").slice(0, 26) : ""; if (i >= 0) colocar(performance.now() - vida.t0);
+  };
+  svg.onmouseover = (ev) => { const p = ev.target.closest("circle[data-i]"); if (p) enfocar(+p.dataset.i); };
+  svg.onmouseout = (ev) => { if (ev.target.closest("circle[data-i]")) enfocar(-1); };
+  // 1, 2 y 4) el reloj de la animación (uno solo; se reemplaza si se vuelve a pintar el grafo)
+  if (!vida.quieto) { let ultimo = 0; const paso = (t) => { if (grafoVivo !== vida) return; if (!document.hidden && t - ultimo > 32) { ultimo = t; colocar(t - vida.t0); } requestAnimationFrame(paso); }; requestAnimationFrame(paso); }
   sucio = true;
 }
 chrome.storage.local.get("obsGrafo").then(({ obsGrafo }) => pintarGrafo(obsGrafo));
