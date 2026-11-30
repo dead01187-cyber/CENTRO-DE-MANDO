@@ -720,6 +720,11 @@ def hacer_manejador(puente):
                 return self._json(200, {"registro": puente.servicios.servicios["rayo"].registro_desde(desde)})
             if ruta == "/obsidian":
                 return self._json(200, puente.obsidian.publico())
+            if ruta == "/obsidian/grafo":
+                try:
+                    return self._json(200, puente.obsidian.grafo())
+                except obsidian_mod.ObsError as e:
+                    return self._json(400, {"error": str(e)})
             if ruta == "/obsidian/notas":
                 try:
                     return self._json(200, {"notas": puente.obsidian.notas()})

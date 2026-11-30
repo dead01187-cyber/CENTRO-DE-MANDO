@@ -87,6 +87,19 @@ class ObsidianTest(unittest.TestCase):
         # las guías no aparecen entre las notas de Capi, y nada de Capi se tocó
         self.assertEqual(len(self.o.notas()), 2)
 
+    def test_grafo_solo_titulos_y_enlaces_de_capi_y_guias(self):
+        self.o.configurar(str(self.bov), "Capi")
+        (self.bov / "Capi" / "Zonas.md").write_text("Ver [[Llamada en frío]] y [[Banco]] y [[No existe]].", encoding="utf-8")
+        self.o.guardar_guias([{"nombre": "CEMI.md", "texto": "# Cemi"}], "1")
+        g = self.o.grafo()
+        titulos = [n["t"] for n in g["nodos"]]
+        self.assertEqual(sorted(titulos), ["CEMI", "Llamada en frío", "Zonas", "Índice"])
+        self.assertNotIn("Banco", titulos, "lo de afuera no entra al grafo")
+        par = lambda a, b: tuple(sorted((titulos.index(a), titulos.index(b))))  # noqa: E731
+        self.assertIn(list(par("Zonas", "Llamada en frío")), [list(e) for e in g["enlaces"]])
+        self.assertIn(list(par("Índice", "CEMI")), [list(e) for e in g["enlaces"]])
+        self.assertNotIn("Saluda", str(g), "el grafo no lleva el texto de las notas")
+
     def test_sin_configurar_avisa(self):
         self.assertFalse(self.o.publico()["configurado"])
         with self.assertRaises(O.ObsError):

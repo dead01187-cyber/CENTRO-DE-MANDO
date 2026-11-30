@@ -162,7 +162,7 @@ body.con-cajon .metricas .met { min-width: 84px; padding: 6px 8px; }
 
 /* ---------- Árbol (como el dibujo): Capi arriba, dos columnas, se juntan en Lofti ---------- */
 .escena { justify-content: center; gap: 0; padding: 14px 24px 18px; }
-.arbol { position: relative; z-index: 1; display: grid; grid-template-columns: auto auto repeat(8, 200px); width: max-content; grid-auto-rows: auto; row-gap: 14px; column-gap: 14px; align-items: center; }
+.arbol { position: relative; z-index: 1; display: grid; grid-template-columns: auto auto auto repeat(8, 200px); width: max-content; grid-auto-rows: auto; row-gap: 14px; column-gap: 14px; align-items: center; }
 .arbol .estacion { justify-self: center; display: flex; align-items: center; gap: 10px; text-align: left; width: 200px; max-width: 100%; }
 .arbol .estacion:hover { transform: translateY(-2px); }
 .arbol .aro { width: 52px; height: 52px; margin: 0; flex: none; }
@@ -181,7 +181,7 @@ body.con-cajon .metricas .met { min-width: 84px; padding: 6px 8px; }
 .etq-col { justify-self: center; font-size: 9.5px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--m);
   border-bottom: 1px solid var(--borde); padding: 0 10px 3px; margin-top: 4px; }
 .burbuja { left: calc(100% + 12px); top: -8px; width: 280px; }
-.estacion[data-m=zb] { --c: #22d3ee; } .estacion[data-m=rd] { --c: #a78bfa; } #e-gm { --c: #f9a8d4; } .estacion[data-m=ti] { --c: #60a5fa; } #e-tm { --c: #818cf8; }
+#e-ob { --c: #a78bfa; } .estacion[data-m=zb] { --c: #22d3ee; } .estacion[data-m=rd] { --c: #a78bfa; } #e-gm { --c: #f9a8d4; } .estacion[data-m=ti] { --c: #60a5fa; } #e-tm { --c: #818cf8; }
 .estacion[data-m=bv2] { --c: #e879f9; } .estacion[data-m=ow2] { --c: #a3e635; }
 @media (max-height: 820px) { .arbol { row-gap: 8px; } .arbol .aro { width: 46px; height: 46px; } .arbol .robot { width: 28px; height: 26px; } }
 

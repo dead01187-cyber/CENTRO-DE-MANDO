@@ -7,7 +7,7 @@ const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const MODS = ["pr", "hr", "ch3", "bv3", "ow3", "wb3", "pw", "ch", "cp", "bv", "ow", "lf", "ac", "bv2", "ow2", "zb", "rd", "ti", "wb", "tx", "t2", "ml", "rm", "cm", "ry", "cb", "rs", "rc", "li", "al", "ra", "te", "va", "pu", "cu", "qa", "an", "nv", "sp", "tb", "sv"];
 const NOMBRE = { ...Object.fromEntries(REGISTRO.ids(false).map((m) => [m, REGISTRO.nombre(m)])), tb: "Tablero" }; // Fase 2: del registro central · Fase 5: tablero
-const COLOR = { cm: "#a78bfa", ml: "#fb7185", rm: "#f472b6", sp: "#2dd4bf", nv: "#a78bfa", ry: "#f59e0b", t2: "#34d399", cb: "#38bdf8", rc: "#7dd3fc", ra: "#ef4444", te: "#f97316", al: "#60a5fa", pr: "#eab308", li: "#fb7185", rs: "#2dd4bf", cp: "#22d3ee", ch3: "#fbbf24", bv3: "#fb923c", ow3: "#facc15", wb3: "#d97706", hr: "#f59e0b", tx: "#34d399", wb: "#facc15", zb: "#22d3ee", rd: "#a78bfa", gm: "#f9a8d4", ti: "#60a5fa", tm: "#818cf8", bv2: "#e879f9", ow2: "#a3e635", ac: "#fb923c", pw: "#2dd4bf", ch: "#f472b6", bv: "#818cf8", ow: "#4ade80", lf: "#38bdf8", sv: "#fbbf24", crm: "#a5b4fc" };
+const COLOR = { ob: "#a78bfa", cm: "#a78bfa", ml: "#fb7185", rm: "#f472b6", sp: "#2dd4bf", nv: "#a78bfa", ry: "#f59e0b", t2: "#34d399", cb: "#38bdf8", rc: "#7dd3fc", ra: "#ef4444", te: "#f97316", al: "#60a5fa", pr: "#eab308", li: "#fb7185", rs: "#2dd4bf", cp: "#22d3ee", ch3: "#fbbf24", bv3: "#fb923c", ow3: "#facc15", wb3: "#d97706", hr: "#f59e0b", tx: "#34d399", wb: "#facc15", zb: "#22d3ee", rd: "#a78bfa", gm: "#f9a8d4", ti: "#60a5fa", tm: "#818cf8", bv2: "#e879f9", ow2: "#a3e635", ac: "#fb923c", pw: "#2dd4bf", ch: "#f472b6", bv: "#818cf8", ow: "#4ade80", lf: "#38bdf8", sv: "#fbbf24", crm: "#a5b4fc" };
 const CHIP = { idle: "Listo", trabajando: "Trabajando", feliz: "¡Terminé!", error: "Error", ayuda: "Necesito ayuda", pausa: "Pausa", pensando: "Pensando" };
 
 // ---------- Candado: un solo Capi a la vez (panel lateral o Mando) ----------
@@ -26,8 +26,8 @@ function bloquear() {
 }
 
 // ---------- Íconos de los agentes ----------
-for (const m of [...MODS, "crm", "gm", "tm"]) { const e = document.getElementById("e-" + m); if (e && COLOR[m]) e.style.setProperty("--rc", COLOR[m]); } // color de cada nodo (efectos)
-for (const m of [...MODS, "gm", "tm", "crm"]) {
+for (const m of [...MODS, "crm", "gm", "tm", "ob"]) { const e = document.getElementById("e-" + m); if (e && COLOR[m]) e.style.setProperty("--rc", COLOR[m]); } // color de cada nodo (efectos)
+for (const m of [...MODS, "gm", "tm", "crm", "ob"]) {
   const r = document.querySelector(`#e-${m} .robot`);
   if (r && window.robotSVG) r.innerHTML = robotSVG(m);
 }
@@ -57,6 +57,51 @@ function cerrarCajon() {
 }
 window.mostrar = mostrar; // Capi lo usa (parent.mostrar)
 document.querySelectorAll(".estacion[data-m]").forEach((e) => (e.onclick = () => mostrar(e.dataset.m)));
+{ const ob = document.getElementById("e-ob"); if (ob) ob.onclick = () => mostrar("sp"); }
+// ---------- 2º cerebro: la vista de grafo de Obsidian ----------
+// Puntos = notas (moradas las de Capi, grises las guías), líneas = enlaces [[...]] entre ellas. El punto del centro es la
+// bóveda y de ahí sale la línea hacia Capi. El acomodo se calcula una vez con unas "fuerzas" sencillas (siempre igual
+// para las mismas notas). Sin bóveda conectada se dibuja un grafo de muestra, apagado.
+function acomodarGrafo(nodos, enlaces) {
+  let sem = 7; const azar = () => (sem = (sem * 16807) % 2147483647) / 2147483647;
+  const P = nodos.map((n, i) => { const a = (i / Math.max(1, nodos.length)) * Math.PI * 2, r = 30 + azar() * 60; return { x: 120 + Math.cos(a) * r, y: 120 + Math.sin(a) * r }; });
+  const grado = nodos.map(() => 0); for (const [a, b] of enlaces) { grado[a]++; grado[b]++; }
+  for (let it = 0; it < 320; it++) {
+    const F = P.map(() => ({ x: 0, y: 0 })), enfria = 1 - it / 400;
+    for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) { // se empujan entre sí
+      const dx = P[i].x - P[j].x, dy = P[i].y - P[j].y, d2 = dx * dx + dy * dy || .01, f = Math.min(3, 420 / d2) / Math.sqrt(d2);
+      F[i].x += dx * f; F[i].y += dy * f; F[j].x -= dx * f; F[j].y -= dy * f; }
+    for (const [a, b] of enlaces) { // los enlaces son resortes: jalan hasta quedar a ~30 de distancia
+      const dx = P[b].x - P[a].x, dy = P[b].y - P[a].y, d = Math.hypot(dx, dy) || .01, f = (d - 30) * .05 / d;
+      F[a].x += dx * f; F[a].y += dy * f; F[b].x -= dx * f; F[b].y -= dy * f; }
+    for (let i = 0; i < P.length; i++) { F[i].x += (120 - P[i].x) * .02; F[i].y += (120 - P[i].y) * .02; // todo tiende al centro
+      P[i].x += Math.max(-5, Math.min(5, F[i].x)) * enfria; P[i].y += Math.max(-5, Math.min(5, F[i].y)) * enfria; }
+  }
+  // encajar el dibujo en el cuadro (sin pegar los puntos a las orillas)
+  const xs = P.map((p) => p.x), ys = P.map((p) => p.y), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const k = Math.min(1.6, 204 / Math.max(1, x1 - x0), 204 / Math.max(1, y1 - y0));
+  for (const p of P) { p.x = 120 + (p.x - (x0 + x1) / 2) * k; p.y = 120 + (p.y - (y0 + y1) / 2) * k; }
+  return { P, grado };
+}
+function pintarGrafo(g) {
+  const svg = document.getElementById("obGrafo"); if (!svg) return;
+  const real = g && Array.isArray(g.nodos) && g.nodos.length;
+  let nodos = real ? g.nodos.slice(0, 140) : Array.from({ length: 16 }, (x, i) => ({ t: "", g: i % 3 ? "guia" : "capi" }));
+  let enlaces = real ? (g.enlaces || []).filter(([a, b]) => a < nodos.length && b < nodos.length) : [[0, 1], [0, 2], [0, 3], [3, 4], [3, 5], [6, 7], [6, 0], [8, 9], [9, 10], [10, 0], [11, 12], [12, 13], [13, 6], [14, 15], [15, 3]];
+  // el centro (la bóveda) se une a las notas de Capi y a las que quedaron sueltas, como el nodo más conectado
+  const c = nodos.length; nodos = [...nodos, { t: "Obsidian", g: "centro" }];
+  const con = new Set(enlaces.flat()); enlaces = [...enlaces, ...nodos.slice(0, c).map((n, i) => (n.g === "capi" || !con.has(i) ? [c, i] : null)).filter(Boolean)];
+  { const g0 = nodos.map(() => 0); for (const [x, y] of enlaces) { g0[x]++; g0[y]++; } // y a la nota más enlazada de las guías (su índice), para que todo sea un solo cerebro
+    let hub = -1; nodos.forEach((n, i) => { if (n.g === "guia" && g0[i] > 2 && (hub < 0 || g0[i] > g0[hub])) hub = i; }); if (hub >= 0) enlaces.push([c, hub]); }
+  const { P, grado } = acomodarGrafo(nodos, enlaces), esc = (t) => String(t).replace(/[&<>"]/g, (x) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[x]));
+  const pocos = nodos.length <= 9;
+  svg.innerHTML = `<g class="flota">` + enlaces.map(([a, b]) => `<line x1="${P[a].x.toFixed(1)}" y1="${P[a].y.toFixed(1)}" x2="${P[b].x.toFixed(1)}" y2="${P[b].y.toFixed(1)}"/>`).join("") +
+    nodos.map((n, i) => `<circle class="${n.g}" cx="${P[i].x.toFixed(1)}" cy="${P[i].y.toFixed(1)}" r="${n.g === "centro" ? 7 : Math.min(6, 2.6 + grado[i] * .5).toFixed(1)}">${n.t ? `<title>${esc(n.t)}</title>` : ""}</circle>` +
+      (n.t && n.g !== "centro" && pocos ? `<text x="${P[i].x.toFixed(1)}" y="${(P[i].y + 13).toFixed(1)}">${esc(n.t.slice(0, 18))}</text>` : "")).join("") + `</g>`; // con muchas notas, el nombre sale al pasar el mouse (como en Obsidian)
+  sucio = true;
+}
+chrome.storage.local.get("obsGrafo").then(({ obsGrafo }) => pintarGrafo(obsGrafo));
+chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.obsGrafo) pintarGrafo(ch.obsGrafo.newValue); }); // el 2º cerebro se conecta en la pantalla del Puente
 document.querySelectorAll("#cajonNav button").forEach((b) => {
   // ícono de línea de cada agente junto a su nombre en el menú
   if (window.robotSVG) { const i = document.createElement("span"); i.className = "ni"; i.innerHTML = robotSVG(b.dataset.m); b.prepend(i); }
@@ -75,6 +120,9 @@ addEventListener("keydown", (e) => { if (e.key === "Escape" && enCajon) cerrarCa
 // ---------- Sonidos (opcionales): efectos relajantes de sonidos.js, sin música ----------
 let sonido = false;
 const sonar = (nombre) => window.Sonidos && Sonidos.tocar(nombre);
+chrome.storage.onChanged.addListener((ch, area) => { // Capi consultó su 2º cerebro: las notas "viajan" de Obsidian a Capi
+  if (area === "local" && ch.obsUso && ch.obsUso.newValue) { try { disparar("ob", "sv", 4, true); const e = document.getElementById("e-ob"); if (e) { const c = document.getElementById("obChip"); e.classList.add("trabajando"); if (c) c.textContent = "Capi consultando…"; setTimeout(() => { e.classList.remove("trabajando"); if (c) c.textContent = "Conectado"; }, 2600); } } catch (e) {} }
+});
 chrome.storage.onChanged.addListener((ch, area) => {
   if (area !== "local" || !ch.smsRegistro) return;
   const antes = (ch.smsRegistro.oldValue || []).length, ahora = ch.smsRegistro.newValue || [];
@@ -236,7 +284,7 @@ let centros = {}, cajas = {}, lazos = [], particulas = [];
 let sucio = true, estrellasLimpias = false; // ¿hay que redibujar las líneas?
 const ACENTO = "#0a84ff"; // azul del sistema de Apple para lo que está activo (antes coral de n8n)
 const TUBERIA = [["ac", "bv2"], ["bv2", "ow2"], ["ow2", "lf"], ["pw", "ch"], ["ch", "bv"], ["cp", "wb"], ["wb", "lf"], ["bv", "ow"], ["ow", "lf"], ["lf", "crm"], ["zb", "rd"], ["rd", "gm"], ["gm", "ti"], ["ti", "tm"], ["crm", "tx"], ["tx", "rs"], ["crm", "cb"], ["cb", "rc"], ["crm", "t2"], ["crm", "ml"], ["crm", "cm"], ["ml", "rm"], ["crm", "ry"], ["ry", "al"], ["crm", "li"], ["crm", "al"], ["ra", "te"], ["pr", "hr"], ["hr", "ch3"], ["ch3", "bv3"], ["ch3", "wb3"], ["bv3", "ow3"], ["ow3", "lf"], ["wb3", "lf"]];
-const MANDO = [["sv", "ac"], ["sv", "zb"], ["sv", "cp"], ["sv", "pw"], ["sv", "pr"], ["sv", "ra"]];
+const MANDO = [["ob", "sv"], ["sv", "ac"], ["sv", "zb"], ["sv", "cp"], ["sv", "pw"], ["sv", "pr"], ["sv", "ra"]];
 
 function medir() {
   const E = $("escena"), r0 = E.getBoundingClientRect(), d = devicePixelRatio || 1;
@@ -248,7 +296,7 @@ function medir() {
   if (cL.width !== W || cL.height !== H) { cL.style.height = alto + "px"; cL.width = W; cL.height = H; }
   xL.setTransform(d, 0, 0, d, 0, 0);
   sucio = true;
-  for (const m of [...MODS, "crm", "gm", "tm"]) {
+  for (const m of [...MODS, "crm", "gm", "tm", "ob"]) {
     const a = document.querySelector(`#e-${m} .aro`); if (!a) continue;
     const r = a.getBoundingClientRect();
     centros[m] = { x: r.left - esc.left + r.width / 2, y: r.top - esc.top + r.height / 2, r: r.width / 2 + 10 };
@@ -511,6 +559,9 @@ async function contar() {
   $("e-ml").querySelector(".cuenta").innerHTML = `<b>${n.mlHoy || 0}</b> correos hoy`;
   $("e-rm").querySelector(".cuenta").innerHTML = `<b>${n.rmResp || 0}</b> respondieron · <b>${n.rmAbrio || 0}</b> abrieron`;
   $("e-cm").querySelector(".cuenta").innerHTML = `<b>${n.cmEnv || 0}</b> CMA este mes · <b>${n.cmFaltan || 0}</b> faltan`;
+  { const o = n.obsidian || {}, e = $("e-ob"); if (e) { e.classList.toggle("apagada", !o.configurado); e.classList.toggle("conectada", !!o.configurado);
+    e.querySelector(".cuenta").innerHTML = o.configurado ? `<b>${o.notas || 0}</b> notas para Capi · <b>${o.guias || 0}</b> guías` : "Conéctalo en Puente → Obsidian";
+    if (!e.classList.contains("trabajando")) $("obChip").textContent = o.configurado ? "Conectado" : "Sin conectar"; } }
   $("e-ry").querySelector(".cuenta").innerHTML = `<b>${n.ryPend || 0}</b> por aprobar · <b>${n.ryHechos || 0}</b> contactados`;
   $("e-al").querySelector(".cuenta").innerHTML = `<b>${n.alHechos || 0}</b> leads hoy · <b>${n.alSms || 0}</b> SMS · <b>${n.alLlamadas || 0}</b> llamadas`;
   $("e-ra").querySelector(".cuenta").innerHTML = `<b>${n.raDatos || 0}</b> de ${n.raZips || 0} ZIP con datos`;
@@ -614,7 +665,7 @@ chrome.storage.onChanged.addListener((ch, area) => {
   if (area !== "local") return;
   if (ch.smsPolitica) pintarHorario();
   if (ch.zone || ch.chActivo || ch.loftyKey || ch.chDestino || ch.chDestino_hr) prev = null; // cambiar un ajuste no es mandar nada: sin pulsos
-  if (ch.prCasos || ch.prResumen || ch.hrVistos || ch.hrCasos || ch.hrPasos || ch.cpResumen || ch.rsResumen || ch.rcResumen || ch.liResumen || ch.alResumen || ch.carpiRes || ch.wibiRes || ch.radarRes || ch.termiRes || ch.ch3Res || ch.chDestino_hr || ch.lote_hr || ch.lote_wb_hr || ch.bvPendientes_hr || ch.txHoy || ch.cbHoy || ch.t2Hoy || ch.mlHoy || ch.smsCuota || ch.cmRes || ch.rmRes || ch.ryTarjetas || ch.zbLeads || ch.lote_wb || ch.chDestino || ch.addresses || ch.acTrabajos || ch.lote_ac || ch.bvPendientes_ac || ch.zone || ch.chActivo || ch.loftyKey || ch.bvState || ch.lote || ch.bvPendientes || ch.loftyListos || ch.svEventos || ch.vaRes || ch.puRes || ch.cuRes || ch.qaRes || ch.anRes) contarPronto();
+  if (ch.prCasos || ch.prResumen || ch.hrVistos || ch.hrCasos || ch.hrPasos || ch.cpResumen || ch.rsResumen || ch.rcResumen || ch.liResumen || ch.alResumen || ch.carpiRes || ch.wibiRes || ch.radarRes || ch.termiRes || ch.ch3Res || ch.chDestino_hr || ch.lote_hr || ch.lote_wb_hr || ch.bvPendientes_hr || ch.txHoy || ch.cbHoy || ch.t2Hoy || ch.mlHoy || ch.obsRes || ch.smsCuota || ch.cmRes || ch.rmRes || ch.ryTarjetas || ch.zbLeads || ch.lote_wb || ch.chDestino || ch.addresses || ch.acTrabajos || ch.lote_ac || ch.bvPendientes_ac || ch.zone || ch.chActivo || ch.loftyKey || ch.bvState || ch.lote || ch.bvPendientes || ch.loftyListos || ch.svEventos || ch.vaRes || ch.puRes || ch.cuRes || ch.qaRes || ch.anRes) contarPronto();
 });
 addEventListener("resize", () => { tamEstrellas(); medir(); });
 $("escena").addEventListener("scroll", () => medir(), { passive: true });

@@ -569,6 +569,7 @@ async function obsidian(ruta, cuerpo) {
   try {
     const r = await fetch("http://127.0.0.1:8765" + ruta, { method: "POST", cache: "no-store", headers: { "X-Navi-Token": nvToken, "Content-Type": "application/json" }, body: JSON.stringify(cuerpo) });
     const j = await r.json().catch(() => ({}));
+    if (r.ok) chrome.storage.local.set({ obsUso: Date.now() }); // el Mando enseña que Capi consultó su 2º cerebro
     return r.ok ? j : { error: j.error || `El puente respondió ${r.status} al leer Obsidian.` };
   } catch (e) { return { error: "El puente está apagado: no puedo leer las notas de Obsidian ahora." }; }
 }

@@ -105,8 +105,8 @@
 
   // Los números que muestran el panel y el Centro de Mando
   async function conteos() {
-    const { addresses = {}, zone = "", bvState = {}, lote = [], bvPendientes = [], loftyListos = 0, svEventos = [], chActivo, loftyKey, chDestino, lote_wb = [], txHoy = {}, cbHoy = {}, t2Hoy = {}, mlHoy = {}, rmRes = {}, cmRes = {}, smsCuota = {}, ryTarjetas = {}, hrCasos = {}, hrPasos = {}, cpResumen = {}, rsResumen = {}, rcResumen = {}, liResumen = {}, alResumen = {}, carpiRes = {}, wibiRes = {}, radarRes = {}, termiRes = {} } =
-      await chrome.storage.local.get(["addresses", "zone", "bvState", "lote", "bvPendientes", "loftyListos", "svEventos", "chActivo", "loftyKey", "chDestino", "lote_wb", "txHoy", "cbHoy", "t2Hoy", "mlHoy", "rmRes", "cmRes", "smsCuota", "ryTarjetas", "hrCasos", "hrPasos", "cpResumen", "rsResumen", "rcResumen", "liResumen", "alResumen", "carpiRes", "wibiRes", "radarRes", "termiRes"]);
+    const { addresses = {}, zone = "", bvState = {}, lote = [], bvPendientes = [], loftyListos = 0, svEventos = [], chActivo, loftyKey, chDestino, lote_wb = [], txHoy = {}, cbHoy = {}, t2Hoy = {}, mlHoy = {}, rmRes = {}, cmRes = {}, smsCuota = {}, obsRes = {}, ryTarjetas = {}, hrCasos = {}, hrPasos = {}, cpResumen = {}, rsResumen = {}, rcResumen = {}, liResumen = {}, alResumen = {}, carpiRes = {}, wibiRes = {}, radarRes = {}, termiRes = {} } =
+      await chrome.storage.local.get(["addresses", "zone", "bvState", "lote", "bvPendientes", "loftyListos", "svEventos", "chActivo", "loftyKey", "chDestino", "lote_wb", "txHoy", "cbHoy", "t2Hoy", "mlHoy", "rmRes", "cmRes", "smsCuota", "obsRes", "ryTarjetas", "hrCasos", "hrPasos", "cpResumen", "rsResumen", "rcResumen", "liResumen", "alResumen", "carpiRes", "wibiRes", "radarRes", "termiRes"]);
     const cfg = { chActivo, loftyKey };
     const zs = zonasDe(zone), done = bvState.done || {};
     const todos = Object.entries(addresses).filter(([, a]) => sirve(a));
@@ -163,6 +163,7 @@
       mlHoy: mlHoy.dia === new Date().toLocaleDateString("en-CA") ? mlHoy.n || 0 : 0, // Maili: correos mandados hoy
       rmResp: rmRes.respondieron || 0, rmAbrio: rmRes.abrieron || 0, // Remi
       cmEnv: cmRes.enviados || 0, cmFaltan: cmRes.faltan || 0, // Cemi
+      obsidian: { configurado: !!obsRes.configurado, notas: obsRes.notas || 0, guias: obsRes.guias || 0 }, // 2º cerebro (Obsidian)
       txMes: g.SMS && SMS.resumenCuota ? SMS.resumenCuota(smsCuota, "tx") : null, t2Mes: g.SMS && SMS.resumenCuota ? SMS.resumenCuota(smsCuota, "t2") : null, // paquete mensual por cuenta
       ryPend: Object.values(ryTarjetas).filter((x) => x.estado === "por aprobar").length, ryHechos: Object.values(ryTarjetas).filter((x) => x.estado === "hecho").length, // Rayo
       enviados: svEventos.filter((e) => new Date(e.t).toDateString() === hoy && /Enviados a Lofty/i.test(e.texto))

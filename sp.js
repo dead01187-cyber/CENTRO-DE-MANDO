@@ -148,8 +148,11 @@ async function obsPintar(j) {
   if (document.activeElement !== $("obsCarpeta")) $("obsCarpeta").value = j.carpeta || "Capi";
   $("obsEstado").textContent = j.aviso ? j.aviso : j.configurado ? `Conectada. Capi puede leer ${j.notas} nota(s) de “${j.carpeta}”. Guías copiadas: ${j.guias} (en “${j.carpeta_guias}”).` : "Sin conectar.";
   $("obsGuias").disabled = !j.configurado;
+  chrome.storage.local.set({ obsRes: { configurado: !!j.configurado, notas: j.notas || 0, guias: j.guias || 0, t: Date.now() } }); // para el nodo "2º cerebro" del Mando
 }
-async function obsLeer() { try { const j = await api("/obsidian"); await obsPintar(j); return j; } catch (e) { $("obsEstado").textContent = e.sinClave ? "Primero pon la clave del puente (arriba)." : e.message; return null; } }
+async function obsLeer() { try { const j = await api("/obsidian"); await obsPintar(j);
+    if (j && j.configurado) { try { const g = await api("/obsidian/grafo"); await chrome.storage.local.set({ obsGrafo: { nodos: g.nodos, enlaces: g.enlaces, t: Date.now() } }); } catch (e) {} }
+    return j; } catch (e) { $("obsEstado").textContent = e.sinClave ? "Primero pon la clave del puente (arriba)." : e.message; return null; } }
 async function obsCopiarGuias(callado) {
   try {
     const lista = await (await fetch(chrome.runtime.getURL("docs/lista.json"))).json(), archivos = [];

@@ -1,4 +1,4 @@
-# Obsidian en el Centro de Mando (v1.101.0)
+# Obsidian en el Centro de Mando (v1.102.0)
 
 Tu bóveda de Obsidian se conecta al Centro de Mando para dos cosas:
 
@@ -30,6 +30,12 @@ Después pon en la carpeta `Capi` las notas que quieras que Capi conozca y preg�
 - Si en esa carpeta hay **una nota tuya** con el mismo nombre, **no se pisa**.
 - No las edites ahí: se sobreescriben al actualizar. Para tus apuntes usa otra carpeta.
 - El botón **"Copiar las guías a Obsidian"** las vuelve a copiar cuando quieras.
+
+## El "2º cerebro" en el Centro de Mando
+Detrás de Capi aparece **Obsidian** dibujado como su vista de grafo: cada punto es una nota (moradas las de la carpeta de
+Capi, grises las guías) y cada línea es un enlace `[[...]]` entre notas. Pasa el mouse por un punto para ver su nombre.
+Cuando Capi consulta tus notas, el grafo se ilumina y viajan destellos hacia Capi. Un clic en el grafo abre la conexión
+con Obsidian (pantalla del Puente). El dibujo se actualiza al abrir el Centro de Mando.
 
 ## Requisitos
 El **puente** instalado y con su clave puesta (pestaña Puente). La bóveda debe estar dentro de tu carpeta de usuario.

@@ -179,6 +179,36 @@ class Obsidian:
         hallados.sort(key=lambda x: -x[0])
         return [h for _, h in hallados[:max(1, min(12, int(limite or 6)))]]
 
+    # ---------- grafo (para dibujarlo en el Centro de Mando como la vista de grafo de Obsidian) ----------
+    def grafo(self, maximo=140):
+        """Notas de la carpeta de Capi (grupo "capi") y guías (grupo "guia") con sus enlaces [[...]]. Solo títulos: nunca el texto."""
+        b = self._boveda()
+        nodos, por_titulo, textos = [], {}, []
+        def mete(p, grupo):
+            if len(nodos) >= maximo or plano(p.stem) in por_titulo:
+                return
+            try:
+                texto = p.read_text(encoding="utf-8", errors="replace")[:200000]
+            except OSError:
+                return
+            por_titulo[plano(p.stem)] = len(nodos)
+            nodos.append({"t": p.stem[:60], "g": grupo})
+            textos.append(texto)
+        for p in self._archivos():
+            mete(p, "capi")
+        carpeta = b / GUIAS
+        if carpeta.is_dir():
+            for p in sorted(carpeta.glob("*.md")):
+                if p.is_file() and not p.is_symlink():
+                    mete(p, "guia")
+        enlaces = set()
+        for i, texto in enumerate(textos):
+            for m in re.finditer(r"\[\[([^\]|#]+)", texto):
+                j = por_titulo.get(plano(m.group(1).strip().split("/")[-1]))
+                if j is not None and j != i:
+                    enlaces.add((min(i, j), max(i, j)))
+        return {"nodos": nodos, "enlaces": sorted(enlaces)[:600]}
+
     # ---------- escribir las guías ----------
     def guardar_guias(self, archivos, version=""):
         b = self._boveda()
