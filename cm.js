@@ -165,11 +165,13 @@ function pasoFicha(calle) {
     clic(tab); await espera(3500); out.pasos.push("clic en la pestaña Properties");
     const palabras = String(calle || "").split(/\s+/).slice(0, 2).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+");
     // la casa se busca DENTRO de las tarjetas de Owned Properties (el domicilio también sale en otros lados de la ficha)
+    for (let k = 0; k < 24 && ![...document.querySelectorAll(".lead-properties-card")].some(visible); k++) await espera(500); // la lista de casas puede tardar en pintar
     const tarjetas = [...document.querySelectorAll(".lead-properties-card")].filter(visible);
     const laTarjeta = palabras ? tarjetas.find((c) => new RegExp(palabras, "i").test(txt(c.querySelector(".full-address") || c))) : null;
     const dir = laTarjeta ? laTarjeta.querySelector(".full-address") || laTarjeta : null;
     out.propiedades = hojas(/\b[A-Z]{2}\s+\d{5}\b/).slice(0, 6).map((e) => txt(e).slice(0, 90));
-    if (!dir) return { ...out, nota: `no encontré la casa del lead en Owned Properties (hay ${tarjetas.length} tarjeta(s): ${tarjetas.map((c) => txt(c.querySelector(".full-address") || c).slice(0, 50)).join(" | ") || "ninguna"})` };
+    if (!dir) return { ...out, nota: `no encontré la casa del lead en Owned Properties (hay ${tarjetas.length} tarjeta(s): ${tarjetas.map((c) => txt(c.querySelector(".full-address") || c).slice(0, 50)).join(" | ") || "ninguna"})`,
+      loQueHay: tarjetas.length ? undefined : { titulos: hojas(/^(owned properties|properties|inquir\w*|saved\w*|favorit\w*|no (data|propert\w*).*)$/i).map(pinta).slice(0, 8), texto: txt(document.querySelector(".data-container") || document.body).slice(0, 300) } };
     let tarjeta = dir; for (let k = 0; k < 6 && tarjeta.parentElement && txt(tarjeta.parentElement).length < 400; k++) tarjeta = tarjeta.parentElement;
     out.tarjeta = { texto: txt(tarjeta).slice(0, 300), html: tarjeta.outerHTML.replace(/\s+/g, " ").replace(/ data-v-[a-z0-9]+(="")?/g, "").slice(0, 1800) };
     // Selectores vistos en el Lofty real (29-nov-2026): la tarjeta es .lead-properties-card; el "⋯" es
@@ -335,7 +337,7 @@ async function enviarEnLofty(lead, dom, { ensayo = false } = {}) {
     await chrome.scripting.executeScript({ target: { tabId: t.id }, world: "MAIN", func: vigilaAbrir }).catch(() => {});
     // 1) ficha → Send CMA → 3 palomitas
     const f = await enPagina(t.id, pasoFicha, [dom.calle]);
-    traza.ficha = { pasos: f.pasos, nota: f.nota, build: f.buildCma && { resumen: f.buildCma.resumen, segundos: f.buildCma.segundos, vistas: (f.buildCma.vistas || []).map((v) => v.pasos.map((p) => (p.hecho ? "✓" : p.gira ? "…" : "·")).join("")) } };
+    traza.ficha = { pasos: f.pasos, nota: f.nota, loQueHay: f.loQueHay, build: f.buildCma && { resumen: f.buildCma.resumen, segundos: f.buildCma.segundos, vistas: (f.buildCma.vistas || []).map((v) => v.pasos.map((p) => (p.hecho ? "✓" : p.gira ? "…" : "·")).join("")) } };
     if (f.bloqueo) return sale("bloqueo", f.bloqueo);
     if (f.nota) return sale("omitido", f.nota);
     let pedidas = []; try { pedidas = JSON.parse((f.despues || {}).abre || "[]"); } catch (e) {}
