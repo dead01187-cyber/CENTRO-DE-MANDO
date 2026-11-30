@@ -460,6 +460,7 @@ async function correr({ max = 0 } = {}) {
       // omitido por algo de la pantalla de Lofty (Bad Number, sin Send CMA…): no se reintenta en 7 días, para no crear un CMA diario
       if (previo && previo.estado === "omitido" && previo.pantalla && Date.now() - previo.t < 7 * K.DIA) continue;
       if (!(await esperarHorario())) break;
+      { const q = await SMS.cuota(CUENTA()); if (q.lleno && q.detener) { await bloqueoGeneral(`la cuenta de ${CUENTA() === "t2" ? "Texi 2" : "Texi"} ya usó sus ${q.limite.toLocaleString("en-US")} SMS de este mes`, i); bloqueado = true; break; } }
       ver(`Lead ${i + 1} de ${cola.ids.length} · grupo ${K.grupoDe(i)} · ${(cola.leads[id] || {}).nombre || id}`);
       try {
         const d = await api(`/leads/${encodeURIComponent(id)}`), lead = d.lead || d.data || d;
@@ -476,7 +477,7 @@ async function correr({ max = 0 } = {}) {
         else {
           // enviado o incierto: una sola revisión del historial
           let salio = false; try { await sleep(r.esperaMs == null ? 12000 : r.esperaMs); /* Lofty tarda unos segundos en enseñar el SMS */ salio = K.salioCma(await historial(id), t0); } catch (e) {}
-          if (salio) { await anotar(id, "enviado", `CMA de ${rev.domicilio.calle}`); enviados++; await Cerebro.anotar({ leadId: id, canal: "sms", robot: NOMBRE, tel: (lead.phones || [])[0] || "" }); }
+          if (salio) { await anotar(id, "enviado", `CMA de ${rev.domicilio.calle}`); enviados++; await SMS.contar(CUENTA(), K.TEXTO + " " + "x".repeat(118)); /* 1 SMS del paquete mensual */ await Cerebro.anotar({ leadId: id, canal: "sms", robot: NOMBRE, tel: (lead.phones || [])[0] || "" }); }
           intentados++;
           if (!salio) { await anotar(id, "incierto", (r.motivo || "no vi el SMS con el enlace del CMA en el historial") + "; no lo repito"); inciertos++; }
           const ms = window.Cemi.pausaMs(); for (let t = 0; t < ms && !parar; t += 500) await sleep(Math.min(500, ms - t)); // ritmo humano

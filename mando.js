@@ -504,9 +504,10 @@ async function contar() {
   $("e-ow3").querySelector(".cuenta").innerHTML = `<b>${n.own3}</b> en lote` + (n.pend3 ? ` · <b>+${n.pend3}</b>` : "");
   $("e-wb3").querySelector(".cuenta").innerHTML = `<b>${n.wbBus3}</b> por hacer · <b>${n.wbLote3}</b> en lote` + (n.destino3 === "wb" ? " · <b>activo</b>" : "");
   $("e-wb3").classList.toggle("apagada", n.destino3 !== "wb"); $("e-bv3").classList.toggle("apagada", n.destino3 === "wb"); $("e-ow3").classList.toggle("apagada", n.destino3 === "wb");
-  $("e-tx").querySelector(".cuenta").innerHTML = `<b>${n.txHoy}</b> SMS hoy`;
+  const mesTxt = (q) => (q ? ` · quedan <b${q.pct >= 80 ? ' style="color:#fbbf24"' : ""}>${q.quedan.toLocaleString("en-US")}</b> del mes` : "");
+  $("e-tx").querySelector(".cuenta").innerHTML = `<b>${n.txHoy}</b> SMS hoy${mesTxt(n.txMes)}`;
   $("e-cb").querySelector(".cuenta").innerHTML = `<b>${n.cbHoy || 0}</b> SMS hoy`;
-  $("e-t2").querySelector(".cuenta").innerHTML = `<b>${n.t2Hoy || 0}</b> SMS hoy`;
+  $("e-t2").querySelector(".cuenta").innerHTML = `<b>${n.t2Hoy || 0}</b> SMS hoy${mesTxt(n.t2Mes)}`;
   $("e-ml").querySelector(".cuenta").innerHTML = `<b>${n.mlHoy || 0}</b> correos hoy`;
   $("e-rm").querySelector(".cuenta").innerHTML = `<b>${n.rmResp || 0}</b> respondieron · <b>${n.rmAbrio || 0}</b> abrieron`;
   $("e-cm").querySelector(".cuenta").innerHTML = `<b>${n.cmEnv || 0}</b> CMA este mes · <b>${n.cmFaltan || 0}</b> faltan`;
@@ -613,7 +614,7 @@ chrome.storage.onChanged.addListener((ch, area) => {
   if (area !== "local") return;
   if (ch.smsPolitica) pintarHorario();
   if (ch.zone || ch.chActivo || ch.loftyKey || ch.chDestino || ch.chDestino_hr) prev = null; // cambiar un ajuste no es mandar nada: sin pulsos
-  if (ch.prCasos || ch.prResumen || ch.hrVistos || ch.hrCasos || ch.hrPasos || ch.cpResumen || ch.rsResumen || ch.rcResumen || ch.liResumen || ch.alResumen || ch.carpiRes || ch.wibiRes || ch.radarRes || ch.termiRes || ch.ch3Res || ch.chDestino_hr || ch.lote_hr || ch.lote_wb_hr || ch.bvPendientes_hr || ch.txHoy || ch.cbHoy || ch.t2Hoy || ch.mlHoy || ch.cmRes || ch.rmRes || ch.ryTarjetas || ch.zbLeads || ch.lote_wb || ch.chDestino || ch.addresses || ch.acTrabajos || ch.lote_ac || ch.bvPendientes_ac || ch.zone || ch.chActivo || ch.loftyKey || ch.bvState || ch.lote || ch.bvPendientes || ch.loftyListos || ch.svEventos || ch.vaRes || ch.puRes || ch.cuRes || ch.qaRes || ch.anRes) contarPronto();
+  if (ch.prCasos || ch.prResumen || ch.hrVistos || ch.hrCasos || ch.hrPasos || ch.cpResumen || ch.rsResumen || ch.rcResumen || ch.liResumen || ch.alResumen || ch.carpiRes || ch.wibiRes || ch.radarRes || ch.termiRes || ch.ch3Res || ch.chDestino_hr || ch.lote_hr || ch.lote_wb_hr || ch.bvPendientes_hr || ch.txHoy || ch.cbHoy || ch.t2Hoy || ch.mlHoy || ch.smsCuota || ch.cmRes || ch.rmRes || ch.ryTarjetas || ch.zbLeads || ch.lote_wb || ch.chDestino || ch.addresses || ch.acTrabajos || ch.lote_ac || ch.bvPendientes_ac || ch.zone || ch.chActivo || ch.loftyKey || ch.bvState || ch.lote || ch.bvPendientes || ch.loftyListos || ch.svEventos || ch.vaRes || ch.puRes || ch.cuRes || ch.qaRes || ch.anRes) contarPronto();
 });
 addEventListener("resize", () => { tamEstrellas(); medir(); });
 $("escena").addEventListener("scroll", () => medir(), { passive: true });

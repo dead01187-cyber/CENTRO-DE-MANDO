@@ -88,6 +88,53 @@
     return PC() ? await PC().bajaDe({ tel: d, leadId: leadId == null ? "" : String(leadId), cuenta: cuenta || "tx" }) : null;
   }
 
+  // ---------- Cuota mensual por cuenta de Lofty (v1.99.2) ----------
+  // El paquete de Lofty es por cuenta y por mes (del día 1 al día 1): la de Texi trae 30,000 SMS y la de Texi 2, 10,000.
+  // Si te pasas, Lofty NO frena: cobra cada 1,000 extra. Por eso aquí se cuenta cada SMS que mandan los robots y, al
+  // llegar al límite, puedeMandar() dice que no (se puede apagar ese freno). Lofty no da este número por su API:
+  // lo que se cuenta es lo que mandan los robots; lo mandado a mano o por Anna se suma con "Ajustar".
+  //   smsCuota = { limites: { tx, t2 }, detener: true, mes: "2026-11", usados: { tx, t2 } }
+  const CUOTA_DEF = { tx: 30000, t2: 10000 };
+  const mesCA = (ms = Date.now()) => diaCA(ms).slice(0, 7);
+  const cuentaDe = (ev = {}) => (ev.cuenta === "t2" || ev.fuente === "Texi 2" ? "t2" : "tx"); // todo lo demás sale de la cuenta de Texi
+  // Lofty cobra por tramos: 160 letras = 1 SMS (153 por tramo si es más largo; 70/67 si lleva acentos raros o emojis)
+  function segmentos(texto) {
+    const s = String(texto || ""); if (!s) return 1;
+    const gsm = /^[\x20-\x7E\n\r¡¿£¥§ÄÅÆÇÉÑÖØÜßàäåæèéìñòöøùü€]*$/.test(s);
+    return Math.max(1, gsm ? (s.length <= 160 ? 1 : Math.ceil(s.length / 153)) : (s.length <= 70 ? 1 : Math.ceil(s.length / 67)));
+  }
+  function resumenCuota(smsCuota = {}, cuenta = "tx", ms = Date.now()) {
+    const mes = mesCA(ms), limite = Math.max(0, Math.floor(Number((smsCuota.limites || {})[cuenta] != null ? smsCuota.limites[cuenta] : CUOTA_DEF[cuenta]) || 0));
+    const usados = smsCuota.mes === mes ? Math.max(0, Math.floor(Number((smsCuota.usados || {})[cuenta]) || 0)) : 0;
+    return { cuenta, mes, limite, usados, quedan: Math.max(0, limite - usados), pct: limite ? Math.round((usados / limite) * 100) : 0, detener: smsCuota.detener !== false, lleno: limite > 0 && usados >= limite };
+  }
+  const conCuota = (fn) => (typeof navigator !== "undefined" && navigator.locks ? navigator.locks.request("sms-cuota", fn) : fn());
+  async function cuota(cuenta = "tx") { const { smsCuota = {} } = await chrome.storage.local.get("smsCuota"); return resumenCuota(smsCuota, cuenta === "t2" ? "t2" : "tx"); }
+  // Suma los SMS (tramos) de un envío a la cuenta del mes
+  async function contar(cuenta, texto) {
+    const c = cuenta === "t2" ? "t2" : "tx";
+    return conCuota(async () => {
+      const { smsCuota = {} } = await chrome.storage.local.get("smsCuota"); const mes = mesCA();
+      const usados = smsCuota.mes === mes ? { ...(smsCuota.usados || {}) } : {}; // mes nuevo: empieza en cero
+      usados[c] = (Number(usados[c]) || 0) + segmentos(texto);
+      await chrome.storage.local.set({ smsCuota: { ...smsCuota, mes, usados } });
+      return resumenCuota({ ...smsCuota, mes, usados }, c);
+    });
+  }
+  // Cambia el límite, lo que ya se lleva este mes (para igualarlo con lo que diga Lofty) o el freno
+  async function ponerCuota(cuenta, { limite, usados, detener } = {}) {
+    const c = cuenta === "t2" ? "t2" : "tx";
+    return conCuota(async () => {
+      const { smsCuota = {} } = await chrome.storage.local.get("smsCuota"); const mes = mesCA();
+      const n = { ...smsCuota, mes, limites: { ...CUOTA_DEF, ...(smsCuota.limites || {}) }, usados: smsCuota.mes === mes ? { ...(smsCuota.usados || {}) } : {} };
+      if (limite != null && Number(limite) >= 0) n.limites[c] = Math.floor(Number(limite));
+      if (usados != null && Number(usados) >= 0) n.usados[c] = Math.floor(Number(usados));
+      if (detener != null) n.detener = !!detener;
+      await chrome.storage.local.set({ smsCuota: n });
+      return resumenCuota(n, c);
+    });
+  }
+
   // ---------- Registro de comunicaciones ----------
   async function anotar(ev) {
     try {
@@ -96,6 +143,7 @@
         smsRegistro.push({ t: Date.now(), ...ev });
         await chrome.storage.local.set({ smsRegistro: smsRegistro.slice(-REGISTRO_MAX) });
       });
+      if (ev && ev.estado === "enviado") await contar(cuentaDe(ev), ev.texto); // cuota mensual de la cuenta
       // Fase Anna 1: cada SMS que sí salió también queda en el Cerebro (registro de contactos de todos los robots)
       if (ev && ev.estado === "enviado" && ev.leadId != null && ev.leadId !== "") {
         await (typeof navigator !== "undefined" && navigator.locks ? navigator.locks.request("cerebro", (x) => guardarContacto(ev)) : guardarContacto(ev));
@@ -126,6 +174,8 @@
       if (!esCA(d)) return { ok: false, motivo: "no es número de California (no se puede asegurar el horario)" };
       const baja = await bajaDe({ tel: d, leadId, cuenta });
       if (baja) return { ok: false, motivo: `baja permanente (${baja.motivo}${baja.fuente ? ", " + baja.fuente : ""})`, baja: true };
+      const q = await cuota(cuenta); // paquete mensual de la cuenta de Lofty
+      if (q.lleno && q.detener) return { ok: false, motivo: `la cuenta de ${q.cuenta === "t2" ? "Texi 2" : "Texi"} ya usó sus ${q.limite.toLocaleString("en-US")} SMS de este mes; no mando más para que Lofty no cobre extra`, tope: true, cuota: true };
       const cfg = await config();
       if (!enHorario(cfg)) return { ok: false, motivo: `fuera de horario: solo de ${cfg.desde}:00 a ${cfg.hasta}:00 hora de California`, horario: true };
       return await conCandado(async () => {
@@ -152,6 +202,6 @@
   // Palabras de baja (inglés y español) para quien quiera revisarlas
   const RE_BAJA = /\b(stop|stop ?all|unsubscribe|remove me|take me off|opt[ -]?out|revoke|do ?n[o']?t (text|contact|message)|no (more )?(texts|messages)|no me (escrib\w*|mand\w*|contact\w*)|d[eé]jame de (escribir|mandar)|b[oó]rrame|baja|darme de baja|cancelar suscripci[oó]n)\b|^\s*(stop|quit|end|cancel|alto|para|pare|cancelar|basta)\s*[.!]*\s*$/i;
 
-  g.SMS = { d10, esCA, diaCA, horaCA, enHorario, config, marcarBaja, quitarBaja, bajaDe, anotar, puedeMandar, devolverLugar, turnoCompartido, RE_BAJA, DEF };
+  g.SMS = { d10, esCA, diaCA, horaCA, enHorario, config, marcarBaja, quitarBaja, bajaDe, anotar, puedeMandar, devolverLugar, turnoCompartido, cuota, contar, ponerCuota, resumenCuota, segmentos, cuentaDe, mesCA, CUOTA_DEF, RE_BAJA, DEF };
   if (typeof module !== "undefined") module.exports = g.SMS;
 })(globalThis);

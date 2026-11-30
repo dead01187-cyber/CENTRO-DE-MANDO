@@ -261,6 +261,7 @@ async function contar() {
   const txHoy = (await chrome.storage.local.get(K("Hoy")))[K("Hoy")] || {};
   $("nLista").textContent = lista.filter((x) => grupo(x) === "faltan").length.toLocaleString(); $("nMarcados").textContent = porMandar().length.toLocaleString();
   $("nHoy").textContent = txHoy.dia === hoy() ? txHoy.n || 0 : 0;
+  pintarCuota();
   $("mandar").disabled = corriendo || !porMandar().length;
 }
 $("marcarTodos").onclick = () => { lista.forEach((x) => { if (!x.estado && grupo(x) === "faltan") x.marcado = true; }); chrome.storage.local.set({ [K("Lista")]: lista }); pintarLista(); };
@@ -400,3 +401,26 @@ chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && (ch
   ordenar();
   pintarLista();
 })();
+
+// ---------- Paquete mensual de SMS de la cuenta de Lofty (politica-sms.js) ----------
+async function pintarCuota() {
+  if (!$("cuotaCaja") || !window.SMS || !SMS.cuota) return;
+  const q = await SMS.cuota(A.cuenta), f = (n) => n.toLocaleString("en-US");
+  $("cuotaCuenta").textContent = MISMA_CUENTA ? "· cuenta de Texi (la comparten Texi, Compri, Resi, Rayo, Marki y Cemi)" : "· cuenta de Texi 2";
+  $("cuotaUsados").textContent = f(q.usados); $("cuotaLimite").textContent = f(q.limite); $("cuotaQuedan").textContent = f(q.quedan);
+  $("cuotaBarra").style.width = Math.min(100, q.pct) + "%"; $("cuotaBarra").style.background = q.pct >= 100 ? "#dc2626" : q.pct >= 80 ? "#f59e0b" : "var(--c)";
+  $("cuotaDetener").checked = q.detener;
+  $("cuotaNota").textContent = (q.lleno ? "Se acabó el paquete de este mes. " : q.pct >= 80 ? `Ya va en ${q.pct}% del paquete. ` : "") + "Cuento lo que mandan los robots desde esta computadora; lo mandado a mano o por Anna no lo veo. Con “Ajustar” lo igualas con lo que diga Lofty. Se reinicia el día 1.";
+}
+if ($("cuotaAjustar")) {
+  $("cuotaAjustar").onclick = async () => {
+    const q = await SMS.cuota(A.cuenta);
+    const u = prompt(`¿Cuántos SMS lleva esta cuenta en el mes según Lofty? (yo llevo contados ${q.usados})`, String(q.usados)); if (u == null) return;
+    const l = prompt("¿De cuántos SMS es el paquete mensual de esta cuenta?", String(q.limite)); if (l == null) return;
+    const nu = parseInt(String(u).replace(/[^0-9]/g, ""), 10), nl = parseInt(String(l).replace(/[^0-9]/g, ""), 10);
+    if (!(nu >= 0) || !(nl >= 0)) { ver("Escribe solo números."); return; }
+    await SMS.ponerCuota(A.cuenta, { usados: nu, limite: nl }); pintarCuota(); window.svLog && svLog(`${A.nombre}: paquete de SMS ajustado a ${nu} de ${nl} este mes.`);
+  };
+  $("cuotaDetener").onchange = async () => { await SMS.ponerCuota(A.cuenta, { detener: $("cuotaDetener").checked }); pintarCuota(); };
+  chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.smsCuota) pintarCuota(); });
+}
