@@ -44,3 +44,29 @@ test("Horario SMS: el botón del Mando lo apaga (con confirmación) y Texi manda
     assert.deepEqual(amb.errores, []);
   } finally { await amb.cerrar(); }
 });
+
+test("Meta de envío: Texi manda solo los de la meta, repartidos, y se detiene", async () => {
+  const leads = [lead(961, "9495550961"), lead(962, "9495550962"), lead(963, "9495550963"), lead(964, "9495550964")];
+  const amb = await abrir({ horaCA: "2026-01-15T10:00", leads, storage: { txKey: "llave-texi", ...PLANTILLA } });
+  try {
+    const tx = await amb.pagina("tx.html");
+    await tx.evaluate(() => { window.esperas = []; const real = META_SMS.conAzar; META_SMS.conAzar = (ms) => { window.esperas.push(ms); return 30; }; }); // la prueba no espera los minutos de verdad
+    await tx.check("#metaActiva"); await tx.fill("#metaN", "3"); await tx.fill("#metaDur", "2"); await tx.dispatchEvent("#metaDur", "change");
+    assert.match(await tx.textContent("#metaTxt"), /Un SMS cada ~40 min/);
+    await tx.fill("#etapa", "Warm"); await tx.click("#buscar");
+    await tx.waitForFunction(() => !document.getElementById("buscar").disabled && /lead/i.test(document.getElementById("status").textContent), null, { timeout: 20000 });
+    await tx.click("#mandar");
+    assert.match(await tx.textContent("#confTxt"), /Meta de envío:.*3 SMS.*en 2 hora\(s\).*de los 4 marcados solo salen 3/);
+    await tx.click("#si");
+    await tx.waitForFunction(() => /^Meta cumplida \(3 SMS\)/.test(document.getElementById("status").textContent.trim()), null, { timeout: 60000 });
+    assert.equal(amb.lofty.estado.sms.length, 3, "la meta eran 3 de 4");
+    const esperas = await tx.evaluate(() => window.esperas);
+    assert.deepEqual(esperas.map((ms) => Math.round(ms / 60e3)), [60, 120], "2 h entre los 2 que faltan = 60 min; luego 120 min para el último (el reloj de la prueba está fijo)");
+    assert.equal((await amb.leer("txMetaEstado")).txMetaEstado.enviados, 3);
+    assert.equal((await tx.textContent("#metaHechos")).trim(), "3");
+    // el cuarto lead sigue en la lista, sin mandar
+    const { txLista } = await amb.leer("txLista");
+    assert.equal(txLista.find((x) => x.id === "964").estado, "");
+    assert.deepEqual(amb.errores, []);
+  } finally { await amb.cerrar(); }
+});

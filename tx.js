@@ -275,6 +275,9 @@ $("mandar").onclick = () => {
   if (!plantilla().texto.trim()) { ver("La plantilla está vacía."); return; }
   $("confTxt").innerHTML = `Vas a mandar <b>${n} SMS</b> a <b>${m.length} lead(s)</b> con la plantilla <b>${esc(plantilla().nombre)}</b>, desde la cuenta de Lofty de ${MISMA_CUENTA ? "Texi y Compri" : A.nombre}, en orden de <b>${$("orden").value === "nuevos" ? "más nuevos a más viejos" : "más viejos a más nuevos"}</b>.<br>
     Ejemplo: <i>${esc(mensaje(m[0]))}</i><br><span class="hint">Un SMS mandado ya no se puede borrar. Mando uno cada 6–12 segundos ${MISMA_CUENTA ? `(turnándome con ${YO === "cb" ? "Texi" : "Compri"} si los dos están mandando)` : "(desde su propio número)"}; puedes parar cuando quieras.</span>`;
+  { const mt = $("metaCaja") ? leerMeta() : { activa: false }; // con meta: se avisa el ritmo y cuántos van a salir
+    if (mt.activa) { const sigue = META_SMS.vigente(metaEstado, mt), faltan = sigue ? metaEstado.n - metaEstado.enviados : mt.n;
+      $("confTxt").innerHTML += `<br><b>Meta de envío:</b> ${sigue ? `sigo con la meta en curso, faltan <b>${faltan}</b> SMS` : `<b>${mt.n} SMS</b> en ${mt.duracion} ${mt.unidad === "dias" ? "día(s)" : "hora(s)"}`}, repartidos parejo` + (n > faltan ? ` (de los ${n} marcados solo salen ${faltan}; el resto se queda en la lista)` : "") + `. Deja esta pestaña abierta.`; } }
   $("confirma").hidden = false; $("confirma").scrollIntoView({ block: "nearest" });
 };
 $("no").onclick = () => { $("confirma").hidden = true; ver("Cancelado: no mandé nada."); };
@@ -307,10 +310,12 @@ async function mandar() {
   if (corriendo) return;
   const m = porMandar(); if (!m.length) return;
   corriendo = true; parar = false; $("buscar").disabled = true; $("mandar").disabled = true;
-  let ok = 0, mal = 0, sms = 0, primerError = "", saltados = 0, validados = 0;
+  let ok = 0, mal = 0, sms = 0, primerError = "", saltados = 0, validados = 0, metaCumplida = false;
+  await prepararMeta();
   try {
     for (const x of m) {
       if (parar) break;
+      if (meta.activa && metaEstado && metaEstado.enviados >= metaEstado.n) { metaCumplida = true; parar = true; break; }
       let notaTel = "";
       // Justo antes de mandar: revisar en Lofty que no se haya dado de baja (STOP) desde que se armó la lista
       try {
@@ -349,6 +354,8 @@ async function mandar() {
       for (const num of destinos(x)) {
         if (parar) break;
         if (!esCA(num)) continue; // doble seguro
+        // Meta de envío: repartir los SMS en el tiempo que pidió el jefe (y esperar el horario si la meta sigue viva)
+        if (meta.activa) { const sigue = await turnoMeta(() => parar); if (sigue === "cumplida") { metaCumplida = true; parar = true; break; } if (sigue !== "ok") break; }
         // Fase 1: política común de SMS (bajas permanentes, horario 8–21 h de California; falla cerrada)
         const pol = await SMS.puedeMandar({ tel: num, leadId: x.id, cuenta: A.cuenta, fuente: A.nombre });
         if (!pol.ok) {
@@ -364,7 +371,8 @@ async function mandar() {
         if (turno === "yaHoy") { await SMS.devolverLugar(); await SMS.anotar({ fuente: A.nombre, leadId: x.id, tel: num, estado: "bloqueado", motivo: "ya recibió un SMS hoy de Texi o Compri" }); errores.push(`${bonito(num)}: ya recibió un SMS hoy de Texi o Compri`); continue; }
         ver(`Mandando SMS a ${x.nombre} ${x.apellido} · ${bonito(num)}… (${ok + mal + 1} de ${m.length})`);
         try { await api("/message/sms/send", { method: "POST", body: { leadId: Number(x.id), content: contenido, phoneNumber: num, phoneCode: "1" } }); sms++; enviados++;
-          await SMS.anotar({ fuente: A.nombre, leadId: x.id, tel: num, estado: "enviado", plantilla: plantilla().nombre, texto: contenido }); }
+          await SMS.anotar({ fuente: A.nombre, leadId: x.id, tel: num, estado: "enviado", plantilla: plantilla().nombre, texto: contenido });
+          if (meta.activa) await contarMeta(); }
         catch (e) {
           await SMS.devolverLugar();
           await SMS.anotar({ fuente: A.nombre, leadId: x.id, tel: num, estado: "error", motivo: e.message });
@@ -384,7 +392,7 @@ async function mandar() {
       pintarLista();
       if (mal >= 3 && !ok) { decir(`Fallaron los primeros 3 SMS; me detengo para que revises. Lofty dijo: ${primerError}`, "error"); break; }
     }
-    const txt = `${parar ? "Detenido. " : "Listo: "}mandé ${sms} SMS a ${ok} lead(s)` + (validados ? `; cambié ${validados} de “Bad Number” a “Valid Number”` : "") + (saltados ? `; salté ${saltados} opt-out` : "") + (mal ? `; ${mal} con error. Primer error: ${primerError}` : "") + ".";
+    const txt = `${metaCumplida ? `Meta cumplida (${metaEstado.n} SMS). ` : parar ? "Detenido. " : "Listo: "}mandé ${sms} SMS a ${ok} lead(s)` + (validados ? `; cambié ${validados} de “Bad Number” a “Valid Number”` : "") + (saltados ? `; salté ${saltados} opt-out` : "") + (mal ? `; ${mal} con error. Primer error: ${primerError}` : "") + ".";
     decir(txt, mal && !ok ? "error" : undefined);
     window.robot && robot.set(mal && !ok ? "error" : "feliz", txt);
   } finally { corriendo = false; $("buscar").disabled = false; await chrome.storage.local.set({ [K("Lista")]: lista }); pintarLista(); }
@@ -423,4 +431,62 @@ if ($("cuotaAjustar")) {
   };
   $("cuotaDetener").onchange = async () => { await SMS.ponerCuota(A.cuenta, { detener: $("cuotaDetener").checked }); pintarCuota(); };
   chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.smsCuota) pintarCuota(); });
+}
+
+// ---------- Meta de envío: "200 SMS en 4 horas" (meta-sms-core.js) ----------
+// El robot reparte los SMS parejo en el tiempo pedido: espera = tiempo útil que queda ÷ SMS que faltan (mínimo 6 s).
+// Cuenta solo las horas en que se puede mandar; fuera de horario espera y sigue solo mientras la meta no venza.
+// La meta en curso se guarda: si cierras o recargas, al volver a mandar continúa donde iba (hasta que venza o la reinicies).
+let meta = { activa: false, n: 200, duracion: 4, unidad: "horas" }, metaEstado = null;
+const horaTxt = (ms) => new Date(ms).toLocaleString("es-MX", { weekday: "short", hour: "numeric", minute: "2-digit" });
+const durTxt = (ms) => (ms >= 90e3 ? `${Math.round(ms / 60e3)} min` : `${Math.round(ms / 1000)} s`);
+function leerMeta() { return META_SMS.limpia({ activa: $("metaActiva").checked, n: $("metaN").value, duracion: $("metaDur").value, unidad: $("metaUni").value }); }
+async function pintarMeta() {
+  if (!$("metaCaja")) return;
+  meta = leerMeta(); $("metaFila").style.opacity = $("metaActiva").checked ? 1 : .55;
+  const horario = await SMS.config();
+  if (!$("metaActiva").checked) $("metaTxt").textContent = "Apagada: manda todos los marcados seguidos, uno cada 6–12 segundos.";
+  else if (!meta.activa) $("metaTxt").textContent = "Escribe cuántos SMS y en cuánto tiempo.";
+  else { const p = META_SMS.previa(meta, Date.now(), horario);
+    $("metaTxt").textContent = `Un SMS cada ~${durTxt(p.esperaMs)} · Terminaría ${horaTxt(p.fin)}` + (p.horasUtiles * 3600e3 < META_SMS.duraMs(meta) - 60e3 ? ` (de ese tiempo, solo ${p.horasUtiles} h son de horario para mandar)` : "") +
+      (p.apretado ? ` · ⚠ No alcanza: a ritmo humano caben como ${p.noAlcanza} en ese tiempo` : "") + " · Si se acaban los leads marcados antes, ahí termina."; }
+  const viva = metaEstado && META_SMS.vigente(metaEstado, meta);
+  $("metaAvance").hidden = !(metaEstado && (viva || corriendo));
+  if (metaEstado) { $("metaHechos").textContent = metaEstado.enviados; $("metaTotal").textContent = metaEstado.n; $("metaBarra").style.width = Math.min(100, Math.round((metaEstado.enviados / metaEstado.n) * 100)) + "%";
+    if (!corriendo) $("metaSig").textContent = viva ? `en pausa · vence ${horaTxt(metaEstado.fin)}` : ""; }
+}
+async function guardarMeta() { meta = leerMeta(); await chrome.storage.local.set({ [K("Meta")]: { activa: $("metaActiva").checked, n: meta.n, duracion: meta.duracion, unidad: meta.unidad } }); pintarMeta(); }
+async function prepararMeta() {
+  if (!$("metaCaja")) { meta = { activa: false }; return; }
+  meta = leerMeta(); if (!meta.activa) return;
+  if (!META_SMS.vigente(metaEstado, meta)) { metaEstado = META_SMS.nueva(meta); window.svLog && svLog(`${A.nombre}: meta de ${meta.n} SMS en ${meta.duracion} ${meta.unidad === "dias" ? "día(s)" : "hora(s)"}; termina ${horaTxt(metaEstado.fin)}.`); }
+  else window.svLog && svLog(`${A.nombre}: sigo con la meta en curso (${metaEstado.enviados} de ${metaEstado.n}).`);
+  await chrome.storage.local.set({ [K("MetaEstado")]: metaEstado }); pintarMeta();
+}
+async function contarMeta() { metaEstado.enviados++; await chrome.storage.local.set({ [K("MetaEstado")]: metaEstado }); pintarMeta(); }
+// Espera lo que toca antes del siguiente SMS. Regresa "ok", "cumplida", "vencida" o "parado".
+async function turnoMeta(parado) {
+  for (let avisado = false; ; ) {
+    const horario = await SMS.config(), p = META_SMS.plan({ estado: metaEstado, horario });
+    if (p.alcanzada) return "cumplida";
+    if (p.vencida) { decir(`Se acabó el tiempo de la meta: mandé ${metaEstado.enviados} de ${metaEstado.n}.`); return "vencida"; }
+    if (!p.enHorario) { // fuera de horario: se espera a que abra (la meta sigue viva)
+      if (!avisado) { decir(`Fuera de horario (${horario.desde}:00–${horario.hasta}:00 California). La meta sigue: espero y continúo solo; llevo ${metaEstado.enviados} de ${metaEstado.n}.`); window.robot && robot.set("pausa", "Fuera de horario: sigo solo"); avisado = true; }
+      for (let t = 0; t < 30000; t += 500) { if (parado()) return "parado"; await sleep(500); }
+      continue;
+    }
+    if (!metaEstado.enviados) return "ok"; // el primero sale de una vez
+    const espera = META_SMS.conAzar(p.esperaMs);
+    for (let t = 0; t < espera; t += 500) { if (parado()) return "parado";
+      $("metaSig").textContent = `siguiente en ${durTxt(espera - t)} · termina ${horaTxt(metaEstado.fin)}`; await sleep(Math.min(500, espera - t)); }
+    $("metaSig").textContent = "mandando…";
+    return "ok";
+  }
+}
+if ($("metaCaja")) {
+  ["metaActiva", "metaN", "metaDur", "metaUni"].forEach((id) => { $(id).onchange = guardarMeta; $(id).oninput = () => pintarMeta(); });
+  $("metaReiniciar").onclick = async () => { if (corriendo) { ver("Primero dale Parar."); return; } metaEstado = null; await chrome.storage.local.remove(K("MetaEstado")); pintarMeta(); ver("Meta reiniciada: la próxima vez empieza de cero."); };
+  (async () => { const st = await chrome.storage.local.get([K("Meta"), K("MetaEstado")]), m = st[K("Meta")];
+    if (m) { $("metaActiva").checked = !!m.activa; $("metaN").value = m.n; $("metaDur").value = m.duracion; $("metaUni").value = m.unidad === "dias" ? "dias" : "horas"; }
+    metaEstado = st[K("MetaEstado")] || null; pintarMeta(); })();
 }
