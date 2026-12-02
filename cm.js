@@ -150,7 +150,9 @@ function pasoFicha(calle) {
       const lis = [...document.querySelectorAll("li.step")].filter(visible).filter((li) => li.querySelector(".center") && li.querySelector(".right"));
       if (!lis.length) return;
       build.aparecio = true;
-      const est = lis.map((li) => { const r = li.querySelector(".right"), gira = !!r.querySelector("svg.pending"); return { paso: txt(li.querySelector(".center")), hecho: !!r.querySelector("[class*=icon-success]"), gira }; });
+      const est = lis.map((li) => { const r = li.querySelector(".right"), gira = !!r.querySelector("svg.pending"); return { paso: txt(li.querySelector(".center")), hecho: !!r.querySelector("[class*=icon-success]"), gira,
+        fallo: /\bfail/i.test(txt(r)) || !!r.querySelector("[class*=fail], [class*=error], [class*=icon-close], [class*=icon-cancel]") }; }); // "Fail ⊗" en rojo: Lofty no pudo crear el CMA
+      const roto = est.find((x) => x.fallo); if (roto && !build.fallo) build.fallo = roto.paso || "un paso";
       const hechos = est.filter((x) => x.hecho).length;
       build.pasos = Math.max(build.pasos, lis.length); build.hechos = Math.max(build.hechos, hechos);
       if (lis.length >= 3 && hechos === lis.length) build.completo = true;
@@ -160,6 +162,7 @@ function pasoFicha(calle) {
     const esperarBuild = async () => { // hasta 2 minutos: 3 palomitas vistas, o Lofty ya pidió abrir el CMA y el letrero se fue
       for (let k = 0; k < 800; k++) {
         const abierto = !!document.documentElement.dataset.cemiAbre, letrero = [...document.querySelectorAll("li.step")].some(visible);
+        if (build.fallo) break; // Lofty marcó "Fail": no hay CMA que mandar
         if (build.completo && (abierto || k > 40)) break;
         if (abierto && !letrero && k > 10) break;
         await espera(150);
@@ -225,7 +228,7 @@ function pasoFicha(calle) {
     clic(buena[0].closest("li, [class*=select-item]") || buena[0]); out.pasos.push("clic en la opción “Send CMA”");
     await esperarBuild(); clearInterval(reloj); ojo.disconnect(); delete build.ult;
     out.buildCma = { ...build, segundos: Math.round((Date.now() - build.t0) / 100) / 10,
-      resumen: build.completo ? `vi las ${build.pasos} palomitas` : build.aparecio ? `el letrero salió pero solo alcancé a ver ${build.hechos} de ${build.pasos} palomita(s) antes de que Lofty abriera el CMA` : "no vi el letrero de Build CMA" };
+      resumen: build.fallo ? `Lofty marcó “Fail” en “${build.fallo}”` : build.completo ? `vi las ${build.pasos} palomitas` : build.aparecio ? `el letrero salió pero solo alcancé a ver ${build.hechos} de ${build.pasos} palomita(s) antes de que Lofty abriera el CMA` : "no vi el letrero de Build CMA" };
     out.despues = { url: location.href.slice(0, 160), dice: /create cma report/i.test(txt(document.body)) ? "ya dice Create CMA Report en esta pestaña" : "", menuSigueAbierto: [...document.querySelectorAll(".lead-property-action-dropdown-box")].some(visible),
       abre: document.documentElement.dataset.cemiAbre || "" };
     return out;
@@ -385,6 +388,10 @@ async function enviarEnLofty(lead, dom, { ensayo = false } = {}) {
     const direccion = (pedidas.find((x) => /\/cma\/guide\/step\d+\?id=/.test(x.url || "")) || {}).url || (nueva && (nueva.url || nueva.pendingUrl)) || "";
     if (nueva) await chrome.tabs.remove(nueva.id).catch(() => {});
     const b = f.buildCma || {};
+    if (b.fallo) { // el letrero "Creating CMA…" dijo Fail: se cierra y se pasa al siguiente lead
+      await enPagina(t.id, () => { const x = [...document.querySelectorAll(".icon-cancel_bold, .icon-close, [class*=close]")].find((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && /creating cma/i.test((e.closest("[class*=dialog], [class*=modal], [class*=pop]") || {}).innerText || ""); }); if (x) x.click(); }).catch(() => {});
+      return sale("omitido", `Lofty no pudo crear el CMA (“Fail” en “${b.fallo}”)`);
+    }
     // Las 3 palomitas: o se vieron las 3, o se vieron 2 con la tercera girando y Lofty mismo dio por terminado el CMA
     // (pidió abrirlo): Lofty quita el letrero en el mismo instante en que pone la tercera.
     const listo = b.completo || (b.pasos >= 3 && b.hechos >= 2 && /step\d+\?id=/.test(direccion));

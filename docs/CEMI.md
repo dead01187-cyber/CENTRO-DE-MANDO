@@ -16,6 +16,8 @@ del CMA; si no, omite ese lead. Un envío solo cuenta como hecho si en el histor
 
 ## El camino en Lofty (como lo enseñó el jefe)
 1. Ficha del lead → pestaña **Properties** → en la casa ("Home"), botón **⋯** → **Send CMA**.
+   Si en el letrero "Creating CMA…" algún paso sale **Fail** (por ejemplo "Retrieving Property Information"), Cemi cierra
+   el letrero, **omite ese lead** y sigue con el siguiente (se reintenta en 7 días).
    Lofty muestra **Build CMA** con **3 palomitas**: Cemi espera a que estén las 3 antes de seguir. Si no se completan,
    omite ese lead ("error al crear el CMA").
 2. Asistente **Create CMA Report**: Subject → Search (comparables que propone Lofty) → **Estimate** → Presentation.
