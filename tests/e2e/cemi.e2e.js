@@ -20,7 +20,7 @@ test("Cemi: recorre TODA la lista sin parar entre grupos, del Last Touch más vi
   for (let i = 1; i <= 25; i++) leads.push(lead(800 + i, 26 - i)); // el 825 es el más viejo
   Object.assign(leads[2], { cannotText: true });            // 803: Lofty no deja textear
   Object.assign(leads[4], { leadPropertyList: [] });        // 805: sin domicilio
-  const amb = await abrir({ leads, storage: { txKey: "llave", cmConfig: { calibrado: true } } });
+  const amb = await abrir({ leads, storage: { txKey: "llave", cmConfig: { calibrado: 2 } } });
   // el Lofty falso muestra en el historial los SMS que el envío falso "mandó"
   await amb.ctx.route("https://api.lofty.com/prueba/salio**", (r) => { const id = new URL(r.request().url()).searchParams.get("leadId");
     (amb.lofty.estado.textos[id] = amb.lofty.estado.textos[id] || []).push({ direction: "Outbound", textType: "Manual", textTime: "2026-01-15T18:00:00GMT", textContent: "Hi! click on the link for your home value\nhttps://crm.lofty.com/api/cma/report/url/encrypt?path=abc" }); r.fulfill({ status: 200, body: "{}" }); });
@@ -48,7 +48,7 @@ test("Cemi: recorre TODA la lista sin parar entre grupos, del Last Touch más vi
 
 test("Cemi: un bloqueo general detiene todo, dice dónde quedó y al retomar no repite; sin calibrar no manda", async () => {
   const leads = [lead(901, 5), lead(902, 4), lead(903, 3), lead(904, 2)];
-  const amb = await abrir({ leads, storage: { txKey: "llave", cmConfig: { calibrado: true } } });
+  const amb = await abrir({ leads, storage: { txKey: "llave", cmConfig: { calibrado: 2 } } });
   await amb.ctx.route("https://api.lofty.com/prueba/salio**", (r) => { const id = new URL(r.request().url()).searchParams.get("leadId");
     (amb.lofty.estado.textos[id] = amb.lofty.estado.textos[id] || []).push({ direction: "Outbound", textType: "Manual", textTime: "2026-01-15T18:00:00GMT", textContent: "Hi! click on the link for your home value\nhttps://crm.lofty.com/api/cma/report/url/encrypt?path=abc" }); r.fulfill({ status: 200, body: "{}" }); });
   try {
@@ -73,7 +73,7 @@ test("Cemi: un bloqueo general detiene todo, dice dónde quedó y al retomar no 
 });
 
 test("Cemi: fuera de horario no manda; espera", async () => {
-  const amb = await abrir({ leads: [lead(911, 5)], horaCA: "2026-01-15T22:30", storage: { txKey: "llave", cmConfig: { calibrado: true } } });
+  const amb = await abrir({ leads: [lead(911, 5)], horaCA: "2026-01-15T22:30", storage: { txKey: "llave", cmConfig: { calibrado: 2 } } });
   try {
     const p = await amb.pagina("cm.html"); await p.evaluate(() => { window.casos = {}; }); await falso(p);
     await p.click("#buscar"); await p.waitForFunction(() => /1 lead\(s\)/.test(document.getElementById("status").textContent), null, { timeout: 20000 });
@@ -86,7 +86,7 @@ test("Cemi: fuera de horario no manda; espera", async () => {
 
 test("Cemi: con “Solo Seller” la lista deja fuera a los Buyer, y si cambias el tipo pide armarla otra vez", async () => {
   const leads = [lead(921, 5, { leadTypes: [1] }), lead(922, 4, { leadTypes: [2] }), lead(923, 3, { leadTypes: [1, 2] }), lead(924, 2, { leadTypes: [2] })];
-  const amb = await abrir({ leads, storage: { txKey: "llave", cmConfig: { calibrado: true } } });
+  const amb = await abrir({ leads, storage: { txKey: "llave", cmConfig: { calibrado: 2 } } });
   await amb.ctx.route("https://api.lofty.com/prueba/salio**", (r) => { const id = new URL(r.request().url()).searchParams.get("leadId");
     (amb.lofty.estado.textos[id] = amb.lofty.estado.textos[id] || []).push({ direction: "Outbound", textType: "Manual", textTime: "2026-01-15T18:00:00GMT", textContent: "Hi! click on the link for your home value https://crm.lofty.com/api/cma/report/url/encrypt?path=abc" }); r.fulfill({ status: 200, body: "{}" }); });
   try {

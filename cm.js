@@ -30,7 +30,10 @@ const ver = (t) => { $("status").textContent = t; };
 const decir = (t, nivel) => { ver(t); window.svLog && svLog(t, nivel); };
 const fecha = (ms) => (ms ? new Date(ms).toLocaleDateString("es-MX", { day: "2-digit", month: "short", year: "2-digit" }) : "nunca");
 const NOMBRE = "Cemi";
-let cfg = { etapa: "Warm", tipo: "", cuenta: "txKey", dias: 30, auto: false, calibrado: false };
+let cfg = { etapa: "Warm", tipo: "", cuenta: "txKey", dias: 30, auto: false, calibrado: false, ritmo: "normal" };
+// Pausa entre un lead y el siguiente, además del tiempo en la pantalla de Lofty (~35–45 s por lead)
+const CALIBRADO = 2; // sube cuando cambia la forma de recorrer Lofty: obliga a repetir el ensayo
+const RITMOS = { calmado: { nombre: "calmado", min: 45, max: 90 }, normal: { nombre: "normal", min: 20, max: 40 }, rapido: { nombre: "rápido", min: 8, max: 18 } };
 let cola = { ids: [], leads: {}, t: 0 }, registro = {}, corriendo = false, parar = false, vista = "faltan";
 const CUENTA = () => (cfg.cuenta === "t2Key" ? "t2" : "tx");
 
@@ -54,17 +57,18 @@ async function historial(id) { const d = await api(`/communication/text?leadId=$
 // ---------- Estado ----------
 async function cargar() {
   const st = await chrome.storage.local.get(["cmConfig", "cmCola", "cmRegistro", "txKey", "t2Key"]);
-  cfg = { ...cfg, ...(st.cmConfig || {}) }; cola = st.cmCola || cola; registro = st.cmRegistro || {};
-  $("etapa").value = cfg.etapa; $("tipo").value = cfg.tipo || ""; $("cuenta").value = cfg.cuenta; $("dias").value = cfg.dias; $("auto").checked = !!cfg.auto;
+  cfg = { ...cfg, ...(st.cmConfig || {}) };
+  if (cfg.calibrado && cfg.calibrado !== CALIBRADO) cfg.calibrado = false; // v1.105: Cemi ahora espera "lo justo" en cada pantalla → pide un ensayo nuevo cola = st.cmCola || cola; registro = st.cmRegistro || {};
+  $("etapa").value = cfg.etapa; $("tipo").value = cfg.tipo || ""; $("cuenta").value = cfg.cuenta; $("dias").value = cfg.dias; $("auto").checked = !!cfg.auto; $("ritmo").value = RITMOS[cfg.ritmo] ? cfg.ritmo : "normal";
   $("smsTxt").textContent = `${K.TEXTO}\n[enlace al CMA de su casa, lo pone Lofty]\n\n(Cabe en 1 SMS. El texto que propone Lofty es más largo y ocupa 2; Cemi lo cambia por este.)`;
   $("cuentaTxt").textContent = st[cfg.cuenta] ? "Cuenta conectada. Ojo: Brave debe tener abierta la sesión de Lofty de ESTA misma cuenta." : "Falta la API key de esa cuenta (ponla en la pestaña de Texi o de Texi 2).";
   pintar();
 }
 function guardarCfg() {
-  cfg = { ...cfg, etapa: $("etapa").value.trim() || "Warm", tipo: $("tipo").value, cuenta: $("cuenta").value, dias: Math.min(120, Math.max(7, parseInt($("dias").value, 10) || 30)), auto: $("auto").checked };
+  cfg = { ...cfg, etapa: $("etapa").value.trim() || "Warm", tipo: $("tipo").value, cuenta: $("cuenta").value, dias: Math.min(120, Math.max(7, parseInt($("dias").value, 10) || 30)), auto: $("auto").checked, ritmo: RITMOS[$("ritmo").value] ? $("ritmo").value : "normal" };
   return chrome.storage.local.set({ cmConfig: cfg });
 }
-["etapa", "tipo", "cuenta", "dias", "auto"].forEach((id) => ($(id).onchange = async () => { await guardarCfg(); cargar(); }));
+["etapa", "tipo", "cuenta", "dias", "auto", "ritmo"].forEach((id) => ($(id).onchange = async () => { await guardarCfg(); cargar(); }));
 const guardarRegistro = () => chrome.storage.local.set({ cmRegistro: registro });
 async function anotar(id, estado, motivo = "", extra = {}) {
   registro[String(id)] = { t: Date.now(), estado, motivo, ...extra };
@@ -160,18 +164,19 @@ function pasoFicha(calle) {
         if (abierto && !letrero && k > 10) break;
         await espera(150);
       }
-      await espera(1500);
+      await espera(600);
     };
+    const hasta = async (fn, ms, paso = 150) => { for (let t = 0; t < ms && !fn(); t += paso) await espera(paso); return fn(); }; // espera lo justo, no un tiempo fijo
     const out = { fase: "ficha", url: location.href.slice(0, 140), pasos: [] };
     for (let i = 0; i < 60 && txt(document.body).length < 200; i++) await espera(500);
-    await espera(2500);
+    await hasta(() => hojas(/^properties(\s*\d+)?$/i).length, 6000); await espera(300);
     if (/login|signin/i.test(location.href) || document.querySelector("input[type=password]")) return { ...out, bloqueo: "la sesión de Lofty está cerrada" };
     const tab = hojas(/^properties(\s*\d+)?$/i)[0];
     if (!tab) return { ...out, nota: "no encontré la pestaña Properties", pestanas: hojas(/^(overview|searches|transactions|documents|automations)(\s*\d+)?$/i).map(pinta) };
-    clic(tab); await espera(3500); out.pasos.push("clic en la pestaña Properties");
+    clic(tab); await espera(500); out.pasos.push("clic en la pestaña Properties");
     const palabras = String(calle || "").split(/\s+/).slice(0, 2).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+");
     // la casa se busca DENTRO de las tarjetas de Owned Properties (el domicilio también sale en otros lados de la ficha)
-    for (let k = 0; k < 24 && ![...document.querySelectorAll(".lead-properties-card")].some(visible); k++) await espera(500); // la lista de casas puede tardar en pintar
+    await hasta(() => [...document.querySelectorAll(".lead-properties-card")].some(visible) || hojas(/^no properties\.?$/i).length, 12000, 250); await espera(300); // la lista de casas puede tardar en pintar
     const tarjetas = [...document.querySelectorAll(".lead-properties-card")].filter(visible);
     const laTarjeta = palabras ? tarjetas.find((c) => new RegExp(palabras, "i").test(txt(c.querySelector(".full-address") || c))) : null;
     const dir = laTarjeta ? laTarjeta.querySelector(".full-address") || laTarjeta : null;
@@ -187,9 +192,10 @@ function pasoFicha(calle) {
     const puntos = card.querySelector(".property-action .more-action-icon") || card.querySelector(".more-action-icon, .icon-more_01");
     if (!puntos) return { ...out, nota: "no encontré el botón ⋯ (More Action) de la casa" };
     const limpio = (e) => e.outerHTML.replace(/\s+/g, " ").replace(/ data-v-[a-z0-9]+(="")?/g, "").replace(/ data-(dark-mod|placement|max-width|max-height|font-size|offset|show-tip|delay|is-show|manual|extra-class|wrapper-max-width)="[^"]*"/g, "");
-    clic(puntos); await espera(1500); out.pasos.push("clic en ⋯ (More Action)");
+    const menuAbierto = () => [...document.querySelectorAll(".lead-property-action-dropdown-box")].some(visible);
+    clic(puntos); await hasta(menuAbierto, 3000); await espera(200); out.pasos.push("clic en ⋯ (More Action)");
     const caja = card.querySelector(".lead-property-action-dropdown-box") || document.querySelector(".lead-property-action-dropdown-box");
-    if (!caja || !visible(caja)) { const ic = card.querySelector(".property-action .com-dropdown-body"); if (ic) { clic(ic); await espera(1500); out.pasos.push("segundo intento sobre el contenedor del ⋯"); } }
+    if (!caja || !visible(caja)) { const ic = card.querySelector(".property-action .com-dropdown-body"); if (ic) { clic(ic); await hasta(menuAbierto, 3000); out.pasos.push("segundo intento sobre el contenedor del ⋯"); } }
     const menu = [...document.querySelectorAll(".lead-property-action-dropdown-box")].find(visible);
     if (!menu) return { ...out, nota: "di clic en ⋯ pero el menú no se abrió", menuHtml: caja ? limpio(caja).slice(0, 3500) : "" };
     out.menu = [...menu.querySelectorAll("[data-tip], li, .com-dropdown-label, [class*=item]")].filter(visible).map(pinta).slice(0, 12);
@@ -197,11 +203,11 @@ function pasoFicha(calle) {
     if (!etiqueta) return { ...out, nota: "se abrió el ⋯ pero no vi “Send CMA”", menuHtml: limpio(menu).slice(0, 3500) };
     const sel = etiqueta.closest(".cma-select-wrapper") || etiqueta.parentElement;
     for (const t of ["mouseenter", "mouseover", "mousemove"]) { sel.dispatchEvent(new MouseEvent(t, { bubbles: true })); etiqueta.dispatchEvent(new MouseEvent(t, { bubbles: true })); }
-    await espera(1500);
+    await espera(500);
     // las opciones viven en el .com-dropdown que es HIJO directo del selector (no confundir con el menú de afuera)
     const lista = () => [...sel.children].find((c) => c.classList.contains("com-dropdown")) || [...document.querySelectorAll(".com-dropdown")].filter(visible).find((d) => !d.contains(sel) && !sel.contains(d) && /cma/i.test(txt(d)));
     const opciones = () => { const d = lista(); return d && visible(d) ? [...d.querySelectorAll("li, [class*=option], [class*=item], [data-tip], span, div")].filter(visible).filter((e) => txt(e) && txt(e).length < 40 && e !== etiqueta && ![...e.children].some((c) => txt(c) === txt(e))) : []; };
-    if (!opciones().length) { clic(etiqueta); await espera(1500); out.pasos.push("clic en Send CMA para abrir sus opciones"); }
+    if (!opciones().length) { clic(etiqueta); await hasta(() => opciones().length, 3000); await espera(200); out.pasos.push("clic en Send CMA para abrir sus opciones"); }
     const ops = opciones();
     out.submenu = ops.map(pinta); out.selectorHtml = limpio(sel).slice(0, 3000);
     if (!ops.length) return { ...out, nota: "abrí Send CMA pero no vi sus opciones: no di clic en nada más" };
@@ -238,8 +244,10 @@ function pasoCostos() {
     let caja = null;
     for (let i = 0; i < 60 && !(caja = document.querySelector(".step3-commission-left")); i++) await espera(500);
     if (!caja) return { ok: false, motivo: "no llegué al paso Estimate del CMA", url: location.href.slice(0, 140) };
-    await espera(2500);
-    const mas = caja.querySelector(".step3-commission-showmore"); if (mas && /show more/i.test(txt(mas))) { mas.click(); await espera(900); }
+    const totalYa = () => [...document.querySelectorAll("*")].some((e) => visible(e) && /^estimated seller cost\s*-?\$[\d,.]+$/i.test(txt(e)));
+    for (let t = 0; t < 8000 && !(totalYa() && caja.querySelector("input.net-list-item-ipt")); t += 200) await espera(200); // a que Lofty termine de calcular
+    await espera(600);
+    const mas = caja.querySelector(".step3-commission-showmore"); if (mas && /show more/i.test(txt(mas))) { mas.click(); await espera(500); }
     const campos = () => [...caja.querySelectorAll("input.commission-rate-num-ipt, input.net-list-item-ipt")];
     const nombre = (e) => txt((e.closest("li") || e.parentElement).querySelector(".step3-netsheet-title") || e).slice(0, 30);
     const total = () => [...document.querySelectorAll("*")].filter(visible).map(txt).filter((t) => /^estimated seller cost\s*-?\$[\d,.]+$/i.test(t)).sort((a, b) => a.length - b.length)[0] || "";
@@ -249,9 +257,10 @@ function pasoCostos() {
       if (num(e.value) === 0) continue;
       e.scrollIntoView({ block: "center" }); e.focus(); e.select && e.select();
       poner.call(e, "0"); e.dispatchEvent(new Event("input", { bubbles: true })); e.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true, key: "0" })); e.dispatchEvent(new Event("change", { bubbles: true }));
-      e.blur(); e.dispatchEvent(new Event("blur", { bubbles: true })); await espera(600);
+      e.blur(); e.dispatchEvent(new Event("blur", { bubbles: true })); await espera(350);
     }
-    await espera(1800);
+    for (let t = 0; t < 4000 && !/\$\s*0(\.0+)?$/.test(total()); t += 200) await espera(200); // a que el total baje a $0
+    await espera(300);
     const despues = campos().map((e) => `${nombre(e)}=${e.value}`), totalDespues = total();
     const comision = [...caja.querySelectorAll(".commission-num")].map(txt);
     const enCero = campos().every((e) => num(e.value) === 0) && comision.every((c) => num(c) === 0) && /\$\s*0(\.0+)?$/.test(totalDespues);
@@ -270,7 +279,8 @@ function pasoPresentacion() {
   const txt = (e) => (e.innerText || e.textContent || "").replace(/\s+/g, " ").trim();
   return (async () => {
     for (let i = 0; i < 40 && !document.querySelector(".step-control"); i++) await espera(500);
-    await espera(3500);
+    for (let t = 0; t < 6000 && !/has been published/i.test(txt(document.body)) && ![...document.querySelectorAll(".step-control button.chime-btn.primary")].some(visible); t += 200) await espera(200);
+    await espera(700);
     if (/has been published/i.test(txt(document.body))) return { ok: true, yaPublicado: true };
     const bots = [...document.querySelectorAll(".step-control button")].filter(visible), nombres = bots.map(txt);
     const b = bots.find((x) => /chime-btn/.test(x.className) && /primary/.test(x.className) && /^(continue|publish|publish report|publish cma|next|finish|generate|generate report|save (&|and) publish)$/i.test(txt(x)));
@@ -288,13 +298,16 @@ function pasoSmsAbrir() {
   return (async () => {
     for (let i = 0; i < 60 && !/has been published/i.test(txt(document.body)); i++) await espera(500);
     if (!/has been published/i.test(txt(document.body))) return { ok: false, motivo: "el CMA no llegó a “has been published”", url: location.href.slice(0, 140) };
-    await espera(2500);
+    for (let t = 0; t < 5000 && !(document.querySelector(".opt .icon-chat_01") && visible(document.querySelector(".opt .icon-chat_01"))); t += 200) await espera(200);
+    await espera(400);
     const globo = document.querySelector(".opt .icon-chat_01");
     if (!globo || !visible(globo)) return { ok: false, motivo: "no encontré el globito de texto en la pantalla del CMA publicado" };
     for (const b of [globo, globo.parentElement]) { if (ventana()) break; b.scrollIntoView({ block: "center" }); b.click(); for (let k = 0; k < 16 && !ventana(); k++) await espera(500); }
     const v = ventana();
     if (!v) return { ok: false, motivo: "di clic en el globito pero no se abrió la ventana del SMS" };
-    await espera(1500);
+    const listoMsj = () => { const c = v.querySelector(".chime-input.textarea textarea, textarea") || v.querySelector("[contenteditable=true], [contenteditable='']"); return c && /lofty\.com\/api\/cma\/report\//i.test(c.value !== undefined ? c.value : c.innerText); };
+    for (let t = 0; t < 5000 && !listoMsj(); t += 200) await espera(200); // a que Lofty ponga el texto con el enlace
+    await espera(300);
     const campo = v.querySelector(".chime-input.textarea textarea, textarea") || v.querySelector("[contenteditable=true], [contenteditable='']");
     return { ok: true, de: txt(v.querySelector(".call-id-number .number")), para: txt(v.querySelector(".send-to .crm-com-select-phone-text")), aviso: [...v.querySelectorAll(".state-tip")].filter(visible).map(txt).join(" "),
       mensaje: campo ? (campo.value !== undefined ? campo.value : campo.innerText) : "", campo: campo ? (campo.tagName === "TEXTAREA" ? "textarea" : "editable") : "" };
@@ -315,7 +328,7 @@ function pasoSmsEscribir(sms, mandar) {
     campo.focus();
     if (campo.tagName === "TEXTAREA") { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(campo, sms); campo.dispatchEvent(new Event("input", { bubbles: true })); campo.dispatchEvent(new Event("change", { bubbles: true })); }
     else { const sel = getSelection(), r = document.createRange(); r.selectNodeContents(campo); sel.removeAllRanges(); sel.addRange(r); document.execCommand("insertText", false, sms); campo.dispatchEvent(new Event("input", { bubbles: true })); }
-    await espera(1200);
+    await espera(500);
     const quedo = leer(), cuenta = (txt(v).match(/(\d+)\s*\/\s*160/) || [])[1] || "";
     const cerrar = () => { const c = [...v.querySelectorAll("button.chime-btn")].filter(visible).find((b) => /^cancel$/i.test(txt(b))); if (c) c.click(); return !!c; };
     if (plano(quedo) !== plano(sms)) { cerrar(); return { ok: false, motivo: "Lofty no aceptó el texto corto en el cuadro del mensaje; cerré sin mandar", quedo: quedo.slice(0, 200) }; }
@@ -360,16 +373,16 @@ async function enviarEnLofty(lead, dom, { ensayo = false } = {}) {
     if (!m) return sale("omitido", "Lofty no dio la dirección del CMA");
     traza.cma = m[2];
     // 2) Estimate: costos en 0
-    await chrome.tabs.update(t.id, { url: `${m[1]}step3${m[2]}`, active: true }); await sleep(3500);
+    await chrome.tabs.update(t.id, { url: `${m[1]}step3${m[2]}`, active: true }); await sleep(1200);
     const c = await enPagina(t.id, pasoCostos); traza.costos = c;
     if (!c.ok) return sale("omitido", c.motivo);
     // 3) Presentation → publicar
     if (!(await esperarUrl(t.id, /\/cma\/guide\/step[45]\?/, 40))) return sale("omitido", "después de Continue el CMA no pasó a Presentation");
-    await sleep(1500);
+    await sleep(600);
     const p = await enPagina(t.id, pasoPresentacion); traza.presentacion = p;
     if (!p.ok) return sale("omitido", p.motivo);
     if (!(await esperarUrl(t.id, /\/cma\/guide\/step5\?/, 60))) return sale("omitido", "el CMA no se volvió a publicar después de poner los costos en 0");
-    await sleep(1500);
+    await sleep(600);
     // 4) SMS
     const a = await enPagina(t.id, pasoSmsAbrir); traza.sms = a;
     if (!a.ok) return sale("omitido", a.motivo);
@@ -412,7 +425,7 @@ async function probar() {
     const diag = { version: chrome.runtime.getManifest().version, resultado: listo ? "ENSAYO COMPLETO" : "el ensayo no llegó al final", intentos };
     $("diag").textContent = JSON.stringify(diag, null, 2); $("diagCaja").hidden = false;
     await chrome.storage.local.set({ cmDiag: { t: Date.now(), ...diag } });
-    if (listo) { cfg.calibrado = true; await chrome.storage.local.set({ cmConfig: cfg }); pintar(); }
+    if (listo) { cfg.calibrado = CALIBRADO; await chrome.storage.local.set({ cmConfig: cfg }); pintar(); }
     const u = intentos[intentos.length - 1] || {};
     decir(listo ? `Cemi (ensayo): salió completo con ${u.nombre}: costos en $0, CMA publicado y texto corto listo. NO se mandó nada. Ya puedes usar “Mandar solo a 1 lead” para ver el SMS real.`
       : `Cemi (ensayo): no llegó al final (${u.motivo || "sin leads que probar"}). No se mandó nada. Copia lo que vi y pásaselo a Claude.`, listo ? undefined : "error");
@@ -475,12 +488,15 @@ async function correr({ max = 0 } = {}) {
         if (r.estado === "bloqueo") { delete registro[id]; await guardarRegistro(); await bloqueoGeneral(r.motivo, i); bloqueado = true; break; }
         if (r.estado === "omitido") { await anotar(id, "omitido", r.motivo, { pantalla: true }); omitidos++; }
         else {
-          // enviado o incierto: una sola revisión del historial
-          let salio = false; try { await sleep(r.esperaMs == null ? 12000 : r.esperaMs); /* Lofty tarda unos segundos en enseñar el SMS */ salio = K.salioCma(await historial(id), t0); } catch (e) {}
+          // enviado o incierto: una sola revisión del historial, hecha DENTRO de la pausa entre leads (no suma tiempo)
+          const pausa = window.Cemi.pausaMs(), tPausa = Date.now(), espHist = r.esperaMs == null ? 12000 : r.esperaMs;
+          let salio = false; try { for (let t = 0; t < espHist && !parar; t += 500) await sleep(Math.min(500, espHist - t)); /* Lofty tarda unos segundos en enseñar el SMS */ salio = K.salioCma(await historial(id), t0); } catch (e) {}
           if (salio) { await anotar(id, "enviado", `CMA de ${rev.domicilio.calle}`); enviados++; await SMS.contar(CUENTA(), K.TEXTO + " " + "x".repeat(118)); /* 1 SMS del paquete mensual */ await Cerebro.anotar({ leadId: id, canal: "sms", robot: NOMBRE, tel: (lead.phones || [])[0] || "" }); }
           intentados++;
           if (!salio) { await anotar(id, "incierto", (r.motivo || "no vi el SMS con el enlace del CMA en el historial") + "; no lo repito"); inciertos++; }
-          const ms = window.Cemi.pausaMs(); for (let t = 0; t < ms && !parar; t += 500) await sleep(Math.min(500, ms - t)); // ritmo humano
+          const ms = Math.max(0, pausa - (Date.now() - tPausa)); // lo que falta de la pausa (ritmo humano)
+          if (ms > 1000) ver(`Pausa de ${Math.round(pausa / 1000)} s antes del siguiente lead (ritmo ${(RITMOS[cfg.ritmo] || RITMOS.normal).nombre})…`);
+          for (let t = 0; t < ms && !parar; t += 500) await sleep(Math.min(500, ms - t));
         }
       } catch (e) {
         seguidas++;
@@ -502,7 +518,7 @@ async function correr({ max = 0 } = {}) {
 $("buscar").onclick = buscar; $("probar").onclick = probar; $("run").onclick = () => correr();
 $("uno").onclick = () => correr({ max: 1 });
 $("stop").onclick = () => { parar = true; ver("Parando al terminar este lead…"); };
-window.Cemi = { enviar: enviarEnLofty, pausaMs: () => 45000 + Math.random() * 45000, buscar, correr, probar };
+window.Cemi = { enviar: enviarEnLofty, pausaMs: () => { const r = RITMOS[cfg.ritmo] || RITMOS.normal; return (r.min + Math.random() * (r.max - r.min)) * 1000; }, buscar, correr, probar };
 // "Seguir solo": cada hora revisa si hay leads a los que ya les toca (rearmando la lista una vez al día)
 setInterval(async () => {
   if (!cfg.auto || !cfg.calibrado || corriendo) return;

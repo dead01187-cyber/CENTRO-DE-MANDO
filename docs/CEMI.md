@@ -54,6 +54,14 @@ En los ajustes, "A quién" filtra por el tipo de lead de Lofty: **Todos**, **Sol
 en Lofty es las dos cosas entra en cualquiera de los dos filtros. Si cambias la etapa o el tipo después de armar la
 lista, Cemi pide armarla otra vez antes de dejarte empezar.
 
+## Velocidad (v1.105.0)
+- **Ritmo entre leads** (en Ajustes): *Calmado* 45–90 s, *Normal* 20–40 s (por defecto) o *Rápido* 8–18 s. Eso es la pausa
+  entre un lead y otro; aparte está el tiempo en las pantallas de Lofty (~35–45 s por lead).
+- En cada pantalla Cemi **espera lo justo**: sigue en cuanto Lofty muestra lo que necesita, en vez de esperar un tiempo fijo.
+- La revisión del historial (¿salió el SMS?) se hace **durante** la pausa, no después.
+- Por lead: ~2 min (calmado), ~1¼ min (normal), ~1 min (rápido). Los 1,785 Warm: ~5, ~3 y ~2½ días de horario hábil.
+- Como cambió la forma de recorrer Lofty, **pide un ensayo nuevo** antes de dejar mandar.
+
 ## Alcance y continuidad
 - Procesa **toda** la lista, del Last Touch más antiguo al más reciente, hasta terminarla. Sin tope de tandas ni de leads.
 - Lleva la cuenta en grupos de 20 (lo anota en la bitácora) y **sigue solo** con el siguiente. No pausa ni pregunta.
