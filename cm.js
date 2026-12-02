@@ -207,7 +207,12 @@ function pasoFicha(calle) {
     // las opciones viven en el .com-dropdown que es HIJO directo del selector (no confundir con el menú de afuera)
     const lista = () => [...sel.children].find((c) => c.classList.contains("com-dropdown")) || [...document.querySelectorAll(".com-dropdown")].filter(visible).find((d) => !d.contains(sel) && !sel.contains(d) && /cma/i.test(txt(d)));
     const opciones = () => { const d = lista(); return d && visible(d) ? [...d.querySelectorAll("li, [class*=option], [class*=item], [data-tip], span, div")].filter(visible).filter((e) => txt(e) && txt(e).length < 40 && e !== etiqueta && ![...e.children].some((c) => txt(c) === txt(e))) : []; };
-    if (!opciones().length) { clic(etiqueta); await hasta(() => opciones().length, 3000); await espera(200); out.pasos.push("clic en Send CMA para abrir sus opciones"); }
+    if (!opciones().length) { clic(etiqueta); await hasta(() => opciones().length, 3000); out.pasos.push("clic en Send CMA para abrir sus opciones"); }
+    // el submenú entra con animación y las opciones aparecen de una en una: se espera a que estén "Send CMA" o a que la
+    // lista deje de cambiar (misma cantidad durante 600 ms), hasta 3 s
+    { let antes = -1, quieto = 0; for (let t = 0; t < 3000; t += 150) { const o = opciones(); if (o.some((e) => /^send cma$/i.test(txt(e)))) break;
+        quieto = o.length && o.length === antes ? quieto + 150 : 0; antes = o.length; if (quieto >= 600) break; await espera(150); } }
+    await espera(200);
     const ops = opciones();
     out.submenu = ops.map(pinta); out.selectorHtml = limpio(sel).slice(0, 3000);
     if (!ops.length) return { ...out, nota: "abrí Send CMA pero no vi sus opciones: no di clic en nada más" };
@@ -355,8 +360,23 @@ async function enviarEnLofty(lead, dom, { ensayo = false } = {}) {
     t = await abrirPestana(`https://crm.lofty.com/admin/home/detail?leadId=${lead.leadId}&type=all`, "nuevos");
     const antes = new Set((await chrome.tabs.query({})).map((x) => x.id));
     await chrome.scripting.executeScript({ target: { tabId: t.id }, world: "MAIN", func: vigilaAbrir }).catch(() => {});
-    // 1) ficha → Send CMA → 3 palomitas
-    const f = await enPagina(t.id, pasoFicha, [dom.calle]);
+    // 1) ficha → Send CMA → 3 palomitas. Antes: que la pestaña termine de cargar y no cambie de dirección (Lofty a veces
+    //    redirige o recarga la ficha al abrir; si eso pasa a media lectura, Chrome dice "Frame with ID 0 was removed").
+    const quieta = async () => { let u = "", igual = 0; for (let k = 0; k < 40 && igual < 3; k++) { const x = await chrome.tabs.get(t.id).catch(() => null); if (!x) return;
+      igual = x.status === "complete" && x.url === u ? igual + 1 : 0; u = x.url; await sleep(400); } };
+    await quieta();
+    let f;
+    for (let intento = 1; ; intento++) {
+      try { f = await enPagina(t.id, pasoFicha, [dom.calle]); break; }
+      catch (e) {
+        // solo se reintenta si se cayó ANTES del clic en "Send CMA" (no hay CMA creado); después de eso, no
+        const abrio = await chrome.scripting.executeScript({ target: { tabId: t.id }, func: () => !!document.documentElement.dataset.cemiAbre }).then((x) => x[0] && x[0].result).catch(() => false);
+        if (intento >= 2 || abrio || !/frame|removed|navigat|context/i.test(e.message)) throw e;
+        traza.reintento = `la ficha se recargó mientras la leía (${e.message}); lo intento otra vez`;
+        await sleep(1500); await quieta();
+        await chrome.scripting.executeScript({ target: { tabId: t.id }, world: "MAIN", func: vigilaAbrir }).catch(() => {});
+      }
+    }
     traza.ficha = { pasos: f.pasos, nota: f.nota, loQueHay: f.loQueHay, build: f.buildCma && { resumen: f.buildCma.resumen, segundos: f.buildCma.segundos, vistas: (f.buildCma.vistas || []).map((v) => v.pasos.map((p) => (p.hecho ? "✓" : p.gira ? "…" : "·")).join("")) } };
     if (f.bloqueo) return sale("bloqueo", f.bloqueo);
     if (f.nota) return sale("omitido", f.nota);
@@ -410,15 +430,16 @@ async function probar() {
   await guardarCfg(); $("probar").disabled = true;
   try {
     if (!cola.ids.length && !(await buscar())) return;
-    const intentos = []; let listo = false, n = 0;
+    const intentos = []; let listo = false, n = 0, creados = 0;
     for (const id of cola.ids) {
-      if (n >= 3) break; // como mucho 3 leads (cada intento deja un CMA creado en Lofty)
+      if (creados >= 3 || n >= 8) break; // como mucho 3 CMA creados en Lofty (los leads sin casa o sin "Send CMA" no crean nada)
       const d = await api(`/leads/${encodeURIComponent(id)}`), l = d.lead || d.data || d;
       const rev = K.revisar(l, { etapa: cfg.etapa, tipo: cfg.tipo, dias: cfg.dias, registro, esCA: SMS.esCA });
       if (!rev.ok) { await sleep(300); continue; }
-      n++; ver(`Ensayo ${n} de 3 con ${l.firstName || ""} ${l.lastName || ""}: creo el CMA, pongo costos en 0, publico y preparo el SMS. NO mando (tarda 1–2 minutos, no toques esa pestaña)…`);
+      n++; ver(`Ensayo (lead ${n}, CMA creados ${creados} de 3) con ${l.firstName || ""} ${l.lastName || ""}: creo el CMA, pongo costos en 0, publico y preparo el SMS. NO mando (tarda 1–2 minutos, no toques esa pestaña)…`);
       const r = await enviarEnLofty(l, rev.domicilio, { ensayo: true });
       intentos.push({ nombre: `${l.firstName || ""} ${l.lastName || ""}`.trim(), estado: r.estado, motivo: r.motivo, ...r.traza });
+      if (r.traza && r.traza.cma) creados++;
       if (r.estado === "ensayo") { listo = true; break; }
       if (r.estado === "bloqueo") break;
     }
