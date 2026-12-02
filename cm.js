@@ -443,6 +443,7 @@ async function probar() {
       const d = await api(`/leads/${encodeURIComponent(id)}`), l = d.lead || d.data || d;
       const rev = K.revisar(l, { etapa: cfg.etapa, tipo: cfg.tipo, dias: cfg.dias, registro, esCA: SMS.esCA });
       if (!rev.ok) { await sleep(300); continue; }
+      if (K.cmaReciente(await historial(id), Date.now(), cfg.dias)) { await sleep(300); continue; } // ya le llegó un CMA este mes: no se le crea otro
       n++; ver(`Ensayo (lead ${n}, CMA creados ${creados} de 3) con ${l.firstName || ""} ${l.lastName || ""}: creo el CMA, pongo costos en 0, publico y preparo el SMS. NO mando (tarda 1–2 minutos, no toques esa pestaña)…`);
       const r = await enviarEnLofty(l, rev.domicilio, { ensayo: true });
       intentos.push({ nombre: `${l.firstName || ""} ${l.lastName || ""}`.trim(), estado: r.estado, motivo: r.motivo, ...r.traza });
@@ -484,7 +485,7 @@ async function correr({ max = 0 } = {}) {
   if (!cfg.calibrado) { decir("Cemi: falta la prueba de 1 lead; todavía no puedo mandar."); return; }
   if (!cola.ids.length && !(await buscar())) return;
   corriendo = true; parar = false; pintar();
-  let enviados = 0, omitidos = 0, inciertos = 0, seguidas = 0, bloqueado = false;
+  let enviados = 0, omitidos = 0, inciertos = 0, seguidas = 0, bloqueado = false, yaTenian = 0;
   window.robot && robot.set("trabajando", "Mandando CMA…");
   window.svLog && svLog(`Cemi: empiezo. ${cola.ids.length} lead(s) en “${cfg.etapa}”, del Last Touch más antiguo al más reciente, en grupos de ${K.GRUPO}. No paro entre grupos.`);
   try {
@@ -508,6 +509,10 @@ async function correr({ max = 0 } = {}) {
         seguidas = 0;
         const rev = K.revisar(lead, { etapa: cfg.etapa, tipo: cfg.tipo, dias: cfg.dias, registro, esCA: SMS.esCA });
         if (!rev.ok) { await anotar(id, "omitido", rev.motivo); omitidos++; continue; }
+        // ¿Ya le llegó un CMA este mes por otro lado (una persona desde Lofty, otra computadora)? Se revisa su historial de SMS.
+        const previo = K.cmaReciente(await historial(id), Date.now(), cfg.dias);
+        if (previo) { registro[id] = { t: previo, estado: "enviado", motivo: `ya tenía su CMA: le llegó el ${new Date(previo).toLocaleDateString("es-MX", { day: "numeric", month: "short" })} (desde Lofty)`, previo: true };
+          await guardarRegistro(); yaTenian++; continue; }
         const cb = await Cerebro.puedo({ leadId: id, canal: "sms", robot: NOMBRE, llave: cfg.cuenta });
         if (!cb.ok) { if (cb.codigo === "error") throw Object.assign(new Error(cb.motivo), { status: cb.status, sinKey: cb.sinKey }); await anotar(id, "omitido", "Cerebro: " + cb.motivo); omitidos++; continue; }
         const t0 = Date.now();
@@ -536,7 +541,7 @@ async function correr({ max = 0 } = {}) {
     }
     if (!bloqueado) {
       const n = K.resumen(registro, cola.ids, { dias: cfg.dias });
-      const txt = `Cemi: ${parar ? "detenido por ti" : "terminé la lista"}. En esta corrida: ${enviados} CMA enviados, ${omitidos} omitidos, ${inciertos} inciertos. Faltan ${n.faltan} de ${n.total}.`;
+      const txt = `Cemi: ${parar ? "detenido por ti" : "terminé la lista"}. En esta corrida: ${enviados} CMA enviados, ${omitidos} omitidos, ${inciertos} inciertos${yaTenian ? `, ${yaTenian} ya tenían su CMA del mes` : ""}. Faltan ${n.faltan} de ${n.total}.`;
       decir(txt); window.robot && robot.set(parar ? "pausa" : "feliz", parar ? "Detenido" : `Lista terminada · ${n.enviados} con CMA este mes`);
       await chrome.storage.local.remove("cmBloqueo");
     }

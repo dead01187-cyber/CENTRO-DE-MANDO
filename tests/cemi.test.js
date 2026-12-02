@@ -82,6 +82,16 @@ test("costos del CMA: solo se manda si TODOS quedaron en 0 y Estimated Seller Co
   assert.ok(K.CAMPOS_COSTO.includes("Seller Commission") && K.CAMPOS_COSTO.includes("Title") && K.CAMPOS_COSTO.includes("Property Tax"));
 });
 
+test("cmaReciente: reconoce un CMA mandado desde Lofty (por cualquiera) en los últimos 30 días", () => {
+  const sms = (dias, texto, dir = "Outbound") => ({ direction: dir, textTime: new Date(AHORA - dias * DIA).toISOString().replace(/\.\d+Z$/, "GMT"), textContent: texto });
+  const enlace = "Hi! click on the link for your home value\nhttps://crm.lofty.com/api/cma/report/url/encrypt?path=aiQK";
+  assert.equal(K.cmaReciente([sms(7, enlace)], AHORA), AHORA - 7 * DIA, "el que mandó Daniel hace 7 días cuenta");
+  assert.equal(K.cmaReciente([sms(31, enlace)], AHORA), 0, "más de 30 días ya no cuenta");
+  assert.equal(K.cmaReciente([sms(2, "Hi Russell, Dan with RRE. I'm sending an updated market value report.")], AHORA), 0, "un SMS sin el enlace del CMA no cuenta");
+  assert.equal(K.cmaReciente([sms(2, enlace, "Inbound")], AHORA), 0);
+  assert.equal(K.cmaReciente([sms(20, enlace), sms(3, enlace)], AHORA), AHORA - 3 * DIA, "regresa el más reciente");
+});
+
 test("Cemi está en el registro y en el Mando; sin un ensayo completo NO manda", () => {
   const r = REG.ROBOTS.cm;
   assert.equal(r.nombre, "Cemi"); assert.equal(r.supervisor, "GROW"); assert.ok(r.permisos.includes("envia_sms"));

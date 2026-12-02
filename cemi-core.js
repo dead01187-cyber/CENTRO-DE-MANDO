@@ -90,6 +90,11 @@
   // En la ventana del SMS Lofty avisa si el teléfono no sirve ("This number is a Bad Number. Please select a different number…")
   const numeroMalo = (textoVentana) => /bad number|select a different number|invalid number|cannot (be )?text|opted out|unsubscribed/i.test(String(textoVentana || ""));
 
-  g.CEMI_CORE = { esDelTipo, tiposDe, TIPOS, ultimoToque, ordenar, domicilio, revisar, resumen, grupoDe, salioSms, salioCma, textoOk, armarSms, paraOk, numeroMalo, TEXTO, COSTOS_EN_CERO, CAMPOS_COSTO, dinero, costosEnCero, GRUPO, DIA };
+  // ¿Ya recibió un CMA por SMS en los últimos N días, lo mandara quien lo mandara (Cemi, una persona desde Lofty, otra
+  // computadora)? Se reconoce por el enlace del reporte de Lofty en un SMS de salida. Regresa la fecha del más reciente (0 si no).
+  const cmaReciente = (textos = [], ahora = Date.now(), dias = 30) => Math.max(0, ...textos.filter((x) => !/^in/i.test(String(x.direction || "")) && RE_ENLACE.test(String(x.textContent || "")))
+    .map((x) => tiempo(x.textTime || x.communicationTime || x.createTime)).filter((t) => t && ahora - t < dias * DIA && t <= ahora + 60e3));
+
+  g.CEMI_CORE = { cmaReciente, esDelTipo, tiposDe, TIPOS, ultimoToque, ordenar, domicilio, revisar, resumen, grupoDe, salioSms, salioCma, textoOk, armarSms, paraOk, numeroMalo, TEXTO, COSTOS_EN_CERO, CAMPOS_COSTO, dinero, costosEnCero, GRUPO, DIA };
   if (typeof module !== "undefined") module.exports = g.CEMI_CORE;
 })(globalThis);

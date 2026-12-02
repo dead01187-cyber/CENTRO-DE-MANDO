@@ -102,3 +102,21 @@ test("Cemi: con “Solo Seller” la lista deja fuera a los Buyer, y si cambias 
     assert.deepEqual(amb.errores, []);
   } finally { await amb.cerrar(); }
 });
+
+test("Cemi: no le crea otro CMA a quien ya recibió uno este mes desde Lofty (lo mandara quien lo mandara)", async () => {
+  const leads = [lead(931, 5), lead(932, 4)];
+  const textos = { 931: [{ direction: "Outbound", textType: "Manual", textTime: "2026-01-08T19:00:00GMT", textContent: "Hi! click on the link for your home value\nhttps://crm.lofty.com/api/cma/report/url/encrypt?path=dan" }] };
+  const amb = await abrir({ leads, textos, storage: { txKey: "llave", cmConfig: { calibrado: 2 } } });
+  await amb.ctx.route("https://api.lofty.com/prueba/salio**", (r) => { const id = new URL(r.request().url()).searchParams.get("leadId");
+    (amb.lofty.estado.textos[id] = amb.lofty.estado.textos[id] || []).push({ direction: "Outbound", textType: "Manual", textTime: "2026-01-15T18:00:00GMT", textContent: "Hi! click on the link for your home value https://crm.lofty.com/api/cma/report/url/encrypt?path=abc" }); r.fulfill({ status: 200, body: "{}" }); });
+  try {
+    const p = await amb.pagina("cm.html"); await p.evaluate(() => { window.casos = {}; }); await falso(p);
+    await p.click("#buscar"); await p.waitForFunction(() => /2 lead\(s\)/.test(document.getElementById("status").textContent), null, { timeout: 20000 });
+    await p.click("#run"); await fin(p);
+    assert.deepEqual(await p.evaluate(() => window.mandados), [932], "al 931 ya le había llegado un CMA el 8 de enero");
+    assert.match(await p.textContent("#status"), /1 CMA enviados, 0 omitidos, 0 inciertos, 1 ya tenían su CMA del mes/);
+    const { cmRegistro } = await amb.leer("cmRegistro");
+    assert.equal(cmRegistro[931].estado, "enviado"); assert.match(cmRegistro[931].motivo, /ya tenía su CMA/);
+    assert.equal(cmRegistro[931].t, Date.parse("2026-01-08T19:00:00Z"), "le vuelve a tocar 30 días después de ESE envío");
+  } finally { await amb.cerrar(); }
+});

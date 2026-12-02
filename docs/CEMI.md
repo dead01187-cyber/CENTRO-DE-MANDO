@@ -75,6 +75,12 @@ Ya recibió su CMA en los últimos 30 días · ya no está en Warm · Lofty no d
 California · sin propiedad con domicilio, o con varias y ninguna marcada "Home" · el Cerebro dice que no (SMS en las
 últimas 24 h, una persona le escribió, está con Anna) · no hay "Send CMA" o solo aparece "Cloud CMA" · error al crear el CMA.
 
+## No repite el CMA del mes
+Antes de crear el CMA, Cemi revisa el historial de SMS del lead en Lofty. Si en los últimos 30 días ya salió un SMS con el
+enlace de un CMA de Lofty (lo mandara Cemi, una persona a mano o los robots desde otra computadora), **no le crea otro**:
+lo cuenta como "ya tenía su CMA del mes" y le vuelve a tocar 30 días después de ese envío.
+Solo revisa SMS: un CMA mandado únicamente por correo no lo ve.
+
 ## Nunca manda dos veces
 Antes de tocar la pantalla marca al lead como "enviando". Después revisa el historial de SMS **una vez**: si el SMS
 aparece → *enviado*; si no → *incierto*. Un *incierto* (o una corrida que se cortó a medias) no se reintenta en todo el mes.
