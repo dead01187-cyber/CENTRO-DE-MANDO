@@ -556,8 +556,8 @@ async function processLead(lead) {
     if (fresco && !bloqueoLead) {
       const fuera = numerosOptOutAl(fresco);
       if (fuera.size) await SMS.marcarBaja({ tels: [...fuera], motivo: "Do Not Text / DNC en Lofty", fuente: "Marki" });
-      const { rsNoEscribir: n1 = {}, rcNoEscribir: n2 = {} } = cuenta === "tx" ? await chrome.storage.local.get(["rsNoEscribir", "rcNoEscribir"]) : {};
-      const rsNoEscribir = { ...n1, ...n2 }; // Resi y Resi 2
+      const llNo = cuenta === "tx" ? "rsNoEscribir" : cuenta === "t2" ? "rcNoEscribir" : "";
+      const rsNoEscribir = llNo ? (await chrome.storage.local.get(llNo))[llNo] || {} : {}; // Resi (cuenta de Texi) o Resi 2 (cuenta de Texi 2)
       const leadSlot = await nextRot();
       const primaryDone = cfg.skipPrimary ? await sameMessageSentToday(lead.leadId) : false;
       const cbSms = window.Cerebro ? await Cerebro.puedo({ leadId: lead.leadId, canal: "sms", robot: "Marki", clave: cfg.apiKey, respetaAnna: !lead.deRayo }) : { ok: true };

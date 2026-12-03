@@ -172,9 +172,10 @@ async function buscar() {
   corriendo = true; parar = false; $("buscar").disabled = true; $("mandar").disabled = true; $("confirma").hidden = true;
   window.robot && robot.set("trabajando", "Buscando leads en Lofty…");
   const st0 = await chrome.storage.local.get([K("Enviados"), "rsNoEscribir", "rcNoEscribir", "rsRespondieron", "rcRespondieron", "rsNoEntregados", "smsBajas"]);
-  if (!MISMA_CUENTA) for (const k of ["rsNoEscribir", "rcNoEscribir", "rsRespondieron", "rcRespondieron", "rsNoEntregados"]) delete st0[k]; // datos de Resi: son de la otra cuenta (otros ids)
+  // v1.110.0: Resi es de la cuenta de Texi y Compri; Resi 2 de la de Texi 2. Cada agente solo respeta los datos de su cuenta (otros ids).
+  for (const k of MISMA_CUENTA ? ["rcNoEscribir", "rcRespondieron"] : ["rsNoEscribir", "rsRespondieron", "rsNoEntregados"]) delete st0[k];
   const { rsNoEntregados = {}, smsBajas = {} } = st0, txEnviados = st0[K("Enviados")] || {};
-  // Resi (Texi) y Resi 2 (Compri) anotan cada uno sus bajas y quién contestó: se respetan las de los dos
+  // Resi (Texi y Compri) o Resi 2 (Texi 2) anotan las bajas y quién contestó en su cuenta
   const rsNoEscribir = { ...(st0.rsNoEscribir || {}), ...(st0.rcNoEscribir || {}) }, rsRespondieron = { ...(st0.rsRespondieron || {}), ...(st0.rcRespondieron || {}) };
   const bajaTel = (smsBajas.tels || {}), bajaLead = (smsBajas.leads || {});
   const encontrados = []; let revisados = 0, sinCA = 0, noSeller = 0, bajas = 0, noEntrega = 0, optOut = 0, conAnna = 0;
@@ -319,7 +320,7 @@ async function mandar() {
       let notaTel = "";
       // Justo antes de mandar: revisar en Lofty que no se haya dado de baja (STOP) desde que se armó la lista
       try {
-        const { rsNoEscribir: n1 = {}, rcNoEscribir: n2 = {} } = MISMA_CUENTA ? await chrome.storage.local.get(["rsNoEscribir", "rcNoEscribir"]) : {}; const noEsc = { ...n1, ...n2 };
+        const llNo = MISMA_CUENTA ? "rsNoEscribir" : "rcNoEscribir"; const noEsc = (await chrome.storage.local.get(llNo))[llNo] || {}; // Resi o Resi 2, según la cuenta
         const dl = await api(`/leads/${encodeURIComponent(x.id)}`); const lf = dl.lead || dl.data || dl;
         const fueraOpt = numerosOptOut(lf);
         if (noEsc[x.id] || leadOptOut(lf)) {
