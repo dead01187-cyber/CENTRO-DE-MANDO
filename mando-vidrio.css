@@ -359,3 +359,19 @@ body.n8n .arbol .estacion.cerebro.trabajando .chip { background: rgba(167,139,25
 .estacion.cerebro.trabajando .grafo circle { fill: #ddd6fe; }
 .estacion.cerebro.apagada .grafo { opacity: .35; }
 body.n8n .arbol .estacion.cerebro.apagada { opacity: .8; }
+
+/* =====================================================================
+   Ligero y nítido (v1.107.0)
+   - El desenfoque de las tarjetas lo sigue mandando el control "Vidrio" (botón Fondo); en 0 es lo más fluido.
+   - Mientras arrastras o haces zoom, las tarjetas dejan el desenfoque y usan un vidrio oscuro fijo:
+     el mapa se mueve fluido y al soltar regresa el vidrio.
+   - Robots dormidos (sin cargar para ahorrar RAM): se ven un poco más tenues.
+   - Texto con suavizado fino para que se lea más nítido en pantallas Retina.
+   ===================================================================== */
+body.n8n { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: optimizeLegibility; }
+body.n8n .arbol .estacion { contain: layout style; }
+body.n8n .etq-col { -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+body.n8n.moviendo .arbol .estacion, body.n8n.moviendo .etq-col {
+  -webkit-backdrop-filter: none !important; backdrop-filter: none !important; background-color: rgba(38,38,42,.78); }
+body.n8n .arbol .estacion.dormido:not(.off) { opacity: .78; }
+body.n8n .arbol .estacion.dormido:not(.off) .chip { background: rgba(255,255,255,.10) !important; color: rgba(255,255,255,.75) !important; }
