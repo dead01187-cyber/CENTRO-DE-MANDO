@@ -41,3 +41,13 @@ Para que funcione, la Mac debe estar prendida con el Centro de Mando abierto (Re
 - `tests/puente/test_control.py`: sin números completos ni domicilio, órdenes validadas y entregadas una vez,
   nada en disco, borrado al apagar, rango de Tailscale, candado de contenido (CSP).
 - `tests/e2e/resi-celular.e2e.js`: celular → puente → Resi real → Lofty falso (manda al número elegido, cierra en Resi 2).
+
+## Una cuenta de Lofty para cada Resi (v1.110.0)
+
+- **Resi** = cuenta de **Texi y Compri** (`txKey`). Atiende las respuestas a los SMS de Texi (Sellers) **y** de Compri (Buyers).
+  A cada lead le hace las preguntas que le tocan: a los Buyers, cuándo compra, qué busca y su presupuesto.
+- **Resi 2** = cuenta de **Texi 2** (`t2Key`, la otra cuenta de Lofty). Atiende las respuestas a los SMS de Texi 2.
+  Lee, contesta, deja notas y marca bajas solo en esa cuenta, y respeta el ritmo del número de Texi 2.
+- Al actualizar, los casos que Resi 2 tenía de Compri pasan solos a Resi (una sola vez; no se borra nada en Lofty)
+  y Resi 2 empieza limpio con la cuenta de Texi 2. Las bajas de cada Resi solo valen para su cuenta.
+- En el celular salen como **Resi · Texi y Compri** y **Resi 2 · Texi 2**.

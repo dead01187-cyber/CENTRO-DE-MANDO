@@ -11,7 +11,7 @@ module.exports = function loftyFalso({ leads = [], fallar = {}, textos = {}, poo
   async function atender(route) {
     const req = route.request(), url = new URL(req.url()), metodo = req.method(), ruta = url.pathname.replace(/^\/v[12]\.0/, "");
     const body = req.postData() ? JSON.parse(req.postData()) : null;
-    estado.llamadas.push({ metodo, ruta, query: Object.fromEntries(url.searchParams), body });
+    estado.llamadas.push({ metodo, ruta, query: Object.fromEntries(url.searchParams), body, llave: (req.headers()["authorization"] || "").replace(/^token /, "") });
     const falla = fallar[`${metodo} ${ruta}`] || fallar[`${metodo} *`];
     if (falla) return json(route, { message: falla.mensaje || "falla simulada" }, falla.status || 500);
     if (metodo === "GET" && ruta === "/members") return json(route, { members: [{ userId: 1, firstName: "Agente", lastName: "Prueba" }] });

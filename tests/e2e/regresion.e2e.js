@@ -367,27 +367,40 @@ test("Compri: solo manda a leads Buyer, con la misma llave de Texi; y no repite 
   } finally { await amb.cerrar(); }
 });
 
-test("Resi 2: los casos de leads Buyer (Compri) se pasan solos de Resi a Resi 2; los Seller se quedan en Resi", async () => {
+test("Resi y Resi 2 (v1.110.0): Resi atiende Texi y Compri (Buyers con sus preguntas) con su cuenta; Resi 2 usa la cuenta de Texi 2; los casos viejos de Compri pasan a Resi", async () => {
   const ahora = Date.now();
   const caso = (id, nombre) => ({ leadId: id, nombre, apellido: "Prueba", estado: "abierto", categoria: "interesado", t: ahora - 3600e3, ultimoT: ahora - 3600e3, tels: [] });
   const amb = await abrir({
     leads: [lead(301, "9495550301", { leadTypes: [2] }), lead(302, "9495550302"), lead(303, "9495550303", { leadTypes: [2, 1] })],
-    storage: { txKey: "llave-falsa", rsConfig: { auto: false }, rcConfig: { auto: false },
-      rsCasos: { "301": caso("301", "Comprador"), "302": caso("302", "Vendedor"), "303": caso("303", "Ambos") },
-      cbEnviados: { "303": { t: ahora - 7200e3 } }, txEnviados: { "303": { t: ahora - 9000e3 } } }, // a 303 le escribió más reciente Compri
+    storage: { txKey: "llave-texi", t2Key: "llave-texi2", rsConfig: { auto: false }, rcConfig: { auto: false },
+      rsCasos: { "302": caso("302", "Vendedor") },
+      rcCasos: { "301": caso("301", "Comprador"), "303": caso("303", "Ambos") }, rcNoEscribir: { "303": { t: ahora, motivo: "baja" } }, // de antes: Resi 2 = Compri
+      cbEnviados: { "303": { t: ahora - 7200e3 } }, txEnviados: { "303": { t: ahora - 9000e3 } } },
     horaCA: "2026-01-15T10:00" });
   try {
-    const rc = await amb.pagina("rc.html"); await rc.waitForTimeout(1500);
     const rs = await amb.pagina("rs.html"); await rs.waitForTimeout(1500);
+    // los casos de Compri pasaron a Resi (una sola vez) y Resi 2 quedó limpio para la cuenta de Texi 2
+    let st = await amb.leer(["rsCasos", "rcCasos", "rsNoEscribir", "rcNoEscribir", "resiCuentasV110"]);
+    assert.deepEqual(Object.keys(st.rsCasos).sort(), ["301", "302", "303"]);
+    assert.equal(st.rsCasos["301"].tipo, "buyer");
+    assert.deepEqual(st.rcCasos, {}); assert.deepEqual(st.rcNoEscribir, {}); assert.ok(st.rsNoEscribir["303"], "las bajas se quedan con su cuenta");
+    assert.equal(st.resiCuentasV110.pasados, 2);
     await rs.click("#run");
     await rs.waitForFunction(() => !document.getElementById("run").disabled, null, { timeout: 30000 });
     await rs.waitForTimeout(800);
-    const st = await amb.leer(["rsCasos", "rcCasos", "smsDueno"]);
-    assert.deepEqual(Object.keys(st.rsCasos || {}).sort(), ["302"]);
-    assert.deepEqual(Object.keys(st.rcCasos || {}).sort(), ["301", "303"]);
+    st = await amb.leer(["rsCasos", "rcCasos", "smsDueno"]);
+    assert.deepEqual(Object.keys(st.rsCasos).sort(), ["301", "302", "303"], "Resi se queda con Sellers y Buyers");
     assert.equal(st.smsDueno["301"], "cb"); assert.equal(st.smsDueno["302"], "tx");
-    assert.match(await rc.textContent("body"), /Comprador/);
-    assert.doesNotMatch(await rs.textContent("#lista, body"), /Comprador Prueba/);
+    assert.match(await rs.textContent("body"), /Comprador Prueba/);
+    assert.ok(amb.lofty.estado.llamadas.length && amb.lofty.estado.llamadas.every((l) => l.llave === "llave-texi"), "Resi solo usa la cuenta de Texi y Compri");
+    // Resi 2: lee con la llave de Texi 2
+    amb.lofty.estado.llamadas.length = 0;
+    const rc = await amb.pagina("rc.html"); await rc.waitForTimeout(1200);
+    await rc.click("#run");
+    await rc.waitForFunction(() => !document.getElementById("run").disabled, null, { timeout: 30000 });
+    assert.ok(amb.lofty.estado.llamadas.length, "Resi 2 sí revisó");
+    assert.ok(amb.lofty.estado.llamadas.every((l) => l.llave === "llave-texi2"), "Resi 2 solo usa la cuenta de Texi 2");
+    assert.match(await rc.textContent("body"), /Respuestas de Texi 2|Texi 2/);
     assert.deepEqual(amb.errores, []);
   } finally { await amb.cerrar(); }
 });

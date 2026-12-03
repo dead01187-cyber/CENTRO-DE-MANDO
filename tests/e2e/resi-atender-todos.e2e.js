@@ -9,7 +9,7 @@ const casos = () => ({ a1: caso("a1", "Ana", "abierto"), a2: caso("a2", "Beto", 
 
 for (const [pag, llave] of [["rs.html", "rsCasos"], ["rc.html", "rcCasos"]]) {
   test(`${pag}: “Ya los atendí todos” pasa los de Por atender a Cerrados, con lista y OK antes`, async () => {
-    const amb = await abrir({ storage: { [llave]: casos() } });
+    const amb = await abrir({ storage: { [llave]: casos(), resiCuentasV110: { t: 1 } } });
     try {
       const p = await amb.pagina(pag); await p.waitForTimeout(1500);
       assert.equal((await p.textContent("#nAbiertos")).trim(), "2");

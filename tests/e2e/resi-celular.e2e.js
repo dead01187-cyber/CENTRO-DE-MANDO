@@ -20,7 +20,7 @@ const caso = (leadId, nombre, extra = {}) => ({ leadId, nombre, apellido: "Test"
 
 test("Resi en el celular: ve a quién contestar (sin números completos), contesta con las reglas de la Mac y cierra", { skip: !PY && "no hay python3" }, async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "resi-cel-")), home = path.join(tmp, "navi"); fs.mkdirSync(home);
-  const amb = await abrir({ permitir: ["http://127.0.0.1:8765/"], storage: { txKey: "llave-texi",
+  const amb = await abrir({ permitir: ["http://127.0.0.1:8765/"], storage: { txKey: "llave-texi", t2Key: "llave-texi2", resiCuentasV110: { t: 1 },
     rsCasos: { "501": caso("501", "Ana"), "502": caso("502", "Beto"), "503": caso("503", "Caro", { estado: "respondido" }) },
     rcCasos: { "601": caso("601", "Dani", { tels: ["7145550789"] }) } } });
   fs.writeFileSync(path.join(home, "config.json"), JSON.stringify({ extension_id: amb.id, cdp_url: "http://127.0.0.1:9", llavero: "archivo" }));
