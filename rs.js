@@ -566,9 +566,19 @@ async function mandar(id) {
   if (SIN_RESPUESTA.has(c.categoria) && !(await preguntar(`${c.nombre} está marcado como “${CAT[c.categoria].txt}”. ¿Seguro que le quieres escribir?`, "Sí, escribirle", "No"))) return;
   { const b = await SMS.bajaDe({ tel: num, leadId: id, cuenta: "tx" }); if (b || c.bajaPermanente) { ver(`No se puede: ${c.nombre || "este lead"} tiene baja permanente (${(b && b.motivo) || c.bajaPermanente}). No le mandé nada.`); return; } }
   if (!(await preguntar(`Mandar este SMS a ${`${c.nombre} ${c.apellido}`.trim()} · ${bonito(num)}:\n\n“${texto}”\n\nUn SMS mandado ya no se puede borrar.`, "Mandar", "Cancelar"))) { ver("No mandé nada."); return; }
-  if (!(await cerebroDeja(id, true))) return;
+  await enviarRespuesta(id, num, texto);
+}
+// El envío de verdad (v1.109.0: lo usan la pantalla y el celular). Pasa por las mismas reglas siempre:
+// baja permanente, Cerebro, política de SMS (horario, topes, turno) y anota todo. Regresa { ok, msg }.
+async function enviarRespuesta(id, num, texto, desde = "") {
+  const c = casos[id]; if (!c) return { ok: false, msg: "Ese caso ya no existe." };
+  const quien = `${c.nombre || ""} ${c.apellido || ""}`.trim() || "este lead";
+  if (!texto) return { ok: false, msg: "El mensaje está vacío." };
+  if (!num || !esCA(num)) return { ok: false, msg: "Este lead no tiene número de California para contestarle." };
+  { const b = await SMS.bajaDe({ tel: num, leadId: id, cuenta: "tx" }); if (b || c.bajaPermanente) { const msg = `${quien} tiene baja permanente (${(b && b.motivo) || c.bajaPermanente}). No le mandé nada.`; ver("No se puede: " + msg); return { ok: false, msg }; } }
+  if (!(await cerebroDeja(id, true))) return { ok: false, msg: "El Cerebro no dejó mandarlo (ya le escribieron hace poco o lo está atendiendo otra persona)." };
   const pol = await SMS.puedeMandar({ tel: num, leadId: id, cuenta: "tx", fuente: NOMBRE });
-  if (!pol.ok) { await SMS.anotar({ fuente: NOMBRE, leadId: id, tel: num, estado: "bloqueado", motivo: pol.motivo }); decir(`No mandé el SMS: ${pol.motivo}.`, "error"); return; }
+  if (!pol.ok) { await SMS.anotar({ fuente: NOMBRE, leadId: id, tel: num, estado: "bloqueado", motivo: pol.motivo }); decir(`No mandé el SMS: ${pol.motivo}.`, "error"); return { ok: false, msg: `No lo mandé: ${pol.motivo}.` }; }
   try {
     try { await api("/v1.0/message/sms/send", { method: "POST", body: { leadId: Number(id), content: texto, phoneNumber: num, phoneCode: "1" } }); }
     catch (e) { await SMS.devolverLugar(); await SMS.anotar({ fuente: NOMBRE, leadId: id, tel: num, estado: "error", motivo: e.message }); throw e; }
@@ -578,8 +588,9 @@ async function mandar(id) {
     const { rsHoy = {} } = await almacen.get("rsHoy");
     await almacen.set({ rsHoy: { dia: hoy(), n: (rsHoy.dia === hoy() ? rsHoy.n || 0 : 0) + 1 } });
     await guardarCasos(); pintar();
-    decir(`Le contesté a ${`${c.nombre} ${c.apellido}`.trim()} (${bonito(num)}). Si no vuelve a escribir en ${cfg.diasSeg} días, te lo pongo en Seguimiento.`);
-  } catch (e) { decir(`No se pudo mandar: ${e.message}`, "error"); }
+    decir(`${desde ? desde + ": l" : "L"}e contesté a ${quien} (${bonito(num)}). Si no vuelve a escribir en ${cfg.diasSeg} días, te lo pongo en Seguimiento.`);
+    return { ok: true, msg: `Listo: le contesté a ${quien}.` };
+  } catch (e) { decir(`No se pudo mandar: ${e.message}`, "error"); return { ok: false, msg: `Lofty no lo mandó: ${e.message}` }; }
 }
 async function moverBaja(id) {
   const c = casos[id]; if (!c || !cfg.etapaBaja) { ver("Escribe arriba la etapa para las bajas."); return; }
@@ -750,4 +761,56 @@ chrome.storage.onChanged.addListener((ch0, area) => { const ch = cambiosMios(ch0
   const { txKey, rsUltimo } = await almacen.get(["txKey", "rsUltimo"]);
   if (!txKey) ver("Uso la misma cuenta de Lofty que Texi y Compri: pon su API key en la pestaña de Texi o de Compri.");
   else if (cfg.auto && (!rsUltimo || Date.now() - rsUltimo > cfg.cadaMin * 60e3)) setTimeout(() => revisar(false), 4000);
+})();
+
+// ---------- Resi en tu celular (v1.109.0, puente/control.py) ----------
+// Cuando el Control del celular está prendido (en Marki), cada 4 s Resi le pasa al puente los clientes "por atender":
+// nombre, categoría, la plática corta, el borrador y los últimos 4 dígitos de sus números (nunca el número completo
+// ni el domicilio). El celular puede pedir dos cosas: "mandar" (pasa por enviarRespuesta: las mismas reglas de siempre)
+// y "cerrar" (Ya lo atendí). Si el control está apagado, solo pregunta cada 30 s si ya lo prendieron (sin mandar datos).
+(() => {
+  if (!window.PuenteCliente) return;
+  let resultados = [], reloj = 0, activo = false, ocupadoCel = false;
+  const telsDe = (c) => { const t0 = c.tels || []; return c.telResp && t0.includes(c.telResp) ? [c.telResp, ...t0.filter((t) => t !== c.telResp)] : t0; }; // el mismo orden que en pantalla
+  const porAtender = () => Object.values(casos).filter((c) => (c.estado === "abierto" || c.estado === "atender") && !SIN_RESPUESTA.has(c.categoria));
+  function paraCelular() {
+    return porAtender().sort((a, b) => (CAT[a.categoria] || CAT.otro).orden - (CAT[b.categoria] || CAT.otro).orden || (b.ultimoT || 0) - (a.ultimoT || 0)).slice(0, 60)
+      .map((c) => ({ id: String(c.leadId), nombre: `${c.nombre || ""} ${c.apellido || ""}`.trim(), cat: c.categoria || "otro", catTxt: (CAT[c.categoria] || CAT.otro).txt, urgente: !!c.urgente,
+        t: c.ultimoT || 0, resumen: c.resumen || "", borrador: c.borrador || "", etapa: c.etapa || "", tels: telsDe(c).map((t) => digitos(t).slice(-4)),
+        conv: (c.conv || []).slice(-6).map((m) => ({ dir: m.dir === "in" ? "in" : "out", texto: String(m.texto || "").slice(0, 400), t: m.t || 0 })) }));
+  }
+  async function hacer(o) {
+    const c = casos[o.caso], quien = c ? `${c.nombre || ""} ${c.apellido || ""}`.trim() || "este cliente" : "";
+    if (!c) return { ok: false, msg: "Ese cliente ya no está en la lista." };
+    if (!(c.estado === "abierto" || c.estado === "atender")) return { ok: false, msg: `${quien} ya estaba atendido (¿le contestaste desde la Mac?). No mandé nada.` };
+    if (o.tipo === "cerrar") { await cerrar(o.caso); decir(`📱 Desde el celular: ${quien} quedó como atendido.`); return { ok: true, msg: `${quien}: ya no aparece en por atender.` }; }
+    if (o.tipo === "mandar") {
+      if (SIN_RESPUESTA.has(c.categoria)) return { ok: false, msg: `${quien} pidió no recibir mensajes. No le mandé nada.` };
+      const num = telsDe(c)[Number(o.tel) || 0];
+      return enviarRespuesta(o.caso, num, personalizar(String(o.texto || ""), c), "📱 Desde el celular");
+    }
+    return { ok: false, msg: "Orden desconocida." };
+  }
+  async function latido() {
+    if (ocupadoCel) return; ocupadoCel = true;
+    try {
+      if (!activo) { // apagado: solo pregunta si ya lo prendieron (y si este puente ya sabe de Resi)
+        const p = await PuenteCliente.pedir("/control");
+        if (!p || !p.activo || !p.resi) return;
+        ajustar(true);
+      }
+      const salen = resultados; resultados = [];
+      const j = await PuenteCliente.pedir("/control/resi", { method: "POST", body: { cuenta: YO, casos: paraCelular(), resultados: salen } });
+      if (!j) { resultados = [...salen, ...resultados].slice(-20); return ajustar(false); }
+      ajustar(!!j.activo);
+      for (const o of j.ordenes || []) { // una por una, a ritmo humano (la política de SMS decide si toca esperar)
+        let r; try { r = await hacer(o); } catch (e) { r = { ok: false, msg: e.message }; }
+        resultados.push({ id: o.id, ok: !!r.ok, msg: r.msg || "" });
+      }
+      if ((j.ordenes || []).length) setTimeout(latido, 500); // contestar rápido cómo salió
+    } finally { ocupadoCel = false; }
+  }
+  function ajustar(on) { if (on === activo && reloj) return; activo = on; clearInterval(reloj); reloj = setInterval(latido, on ? 4000 : 30000); }
+  ajustar(false); setTimeout(latido, 3000);
+  window.rsCelular = { paraCelular, hacer }; // pruebas
 })();
