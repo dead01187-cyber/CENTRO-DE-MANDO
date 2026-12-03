@@ -548,6 +548,7 @@ function pintarEtapas() {
   $("etapasTxt").textContent = l.length ? `${l.length} lead(s) con etapa sugerida: ` + l.slice(0, 6).map((c) => `${`${c.nombre} ${c.apellido}`.trim()} → ${c.etapaSugerida}`).join(" · ") + (l.length > 6 ? "…" : "") : "";
 }
 $("moverEtapas").onclick = moverTodas;
+$("atenderTodos").onclick = atenderTodos;
 
 // Fase Anna 1: el Cerebro antes de mandar (24 h entre todos, una persona le escribió, está con Anna). Falla cerrada.
 async function cerebroDeja(id, esRespuesta) {
@@ -590,6 +591,16 @@ async function moverBaja(id) {
   } catch (e) { decir(`Lofty no dejó mover la etapa: ${e.message}. Muévelo a mano desde Lofty.`, "error"); }
 }
 async function cerrar(id) { const c = casos[id]; if (!c) return; c.estado = "descartado"; await guardarCasos(); pintar(); ver(`Listo: ${c.nombre || "el lead"} ya no aparece en “por atender”.`); }
+// v1.108.0: "Ya los atendí todos" — pasa todos los de "Por atender" a Cerrados, igual que el botón de cada uno.
+// No manda nada ni toca Lofty. Antes enseña la lista y pide OK. Si alguno vuelve a escribir, regresa solo a "Por atender".
+async function atenderTodos() {
+  const l = Object.values(casos).filter((c) => (c.estado === "abierto" || c.estado === "atender") && !SIN_RESPUESTA.has(c.categoria));
+  if (!l.length) { ver("No hay nadie en “Por atender”."); return; }
+  const nombres = l.slice(0, 40).map((c) => `• ${`${c.nombre || ""} ${c.apellido || ""}`.trim() || "(sin nombre)"}${c.categoria === "caliente" || c.urgente ? " (¡ojo: caliente/urgente!)" : ""}`).join("\n") + (l.length > 40 ? `\n… y ${l.length - 40} más` : "");
+  if (!(await preguntar(`Pasar estos ${l.length} a “Ya lo atendí” (Cerrados)?\n\n${nombres}\n\nNo les manda nada ni los mueve en Lofty. Si alguno vuelve a escribir, regresa solo a “Por atender”.`, "Sí, todos", "Cancelar"))) { ver("No cambié nada."); return; }
+  const t = Date.now(); for (const c of l) { c.estado = "descartado"; c.atendidoTodos = t; }
+  await guardarCasos(); pintar(); ver(`Listo: ${l.length} pasaron a Cerrados. “Por atender” quedó vacío.`);
+}
 async function reabrir(id) { const c = casos[id]; if (!c) return; c.estado = "abierto"; if (!c.borrador && !SIN_RESPUESTA.has(c.categoria)) c.borrador = borradorBase(c.categoria, c, c.ultimo || ""); await guardarCasos(); pintar(); }
 
 // ---------- Pintar ----------
