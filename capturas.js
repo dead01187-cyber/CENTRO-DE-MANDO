@@ -131,6 +131,67 @@
     return { vw: innerWidth, vh: limite, ih: innerHeight, maxAncho: 700, marcas: [], recorte: { x, y: arriba, w: Math.min(rt.width, innerWidth - x), h: abajo - arriba } };
   }
 
+  // Gmail: mide la ventana de redactar y deja su área con scroll en la posición pedida (para fotografiarla por partes).
+  // Todo en "coordenadas de la página": la cabeza (Para, Asunto) va fija; el cuerpo se recorre con scroll.
+  function redactarEn(pos) {
+    const ed = document.querySelector('div[aria-label="Message Body"], div[aria-label="Cuerpo del mensaje"], div[g_editable="true"]');
+    if (!ed) return { error: "no encontré el borrador abierto" };
+    let sc = ed.parentElement;
+    while (sc && sc !== document.body && !/(auto|scroll)/.test(getComputedStyle(sc).overflowY)) sc = sc.parentElement;
+    if (!sc || sc === document.body) sc = document.scrollingElement;
+    try { getSelection().removeAllRanges(); ed.blur(); if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); } catch (e) {}
+    if (pos != null) sc.scrollTop = pos;
+    let tarjeta = ed.closest('[role="region"], [role="dialog"]');
+    if (!tarjeta) { tarjeta = ed; while (tarjeta.parentElement && tarjeta.parentElement !== document.body && !tarjeta.querySelector('input[name="subjectbox"]')) tarjeta = tarjeta.parentElement; }
+    const rt = tarjeta.getBoundingClientRect(), rg = document.createRange(); rg.selectNodeContents(ed); const rc = rg.getBoundingClientRect();
+    const esPagina = sc === document.scrollingElement, rs = esPagina ? { top: 0, bottom: innerHeight } : sc.getBoundingClientRect();
+    // hasta dónde se ve el cuerpo: arriba de la barra de formato y del botón Enviar
+    const tops = [innerHeight, rs.bottom];
+    for (const b of document.querySelectorAll('[role="toolbar"]')) { const r = b.getBoundingClientRect(); if (r.height > 0 && r.top > rs.top + 40) tops.push(r.top); }
+    const enviar = [...document.querySelectorAll('div[role="button"]')].find((b) => /^(Send|Enviar)/.test(b.getAttribute("aria-label") || b.getAttribute("data-tooltip") || ""));
+    if (enviar && enviar.getBoundingClientRect().height > 0 && enviar.getBoundingClientRect().top > rs.top + 40) tops.push(enviar.getBoundingClientRect().top);
+    const visAbajo = Math.min(...tops) - 4, arriba = Math.max(0, Math.min(rt.top, rs.top));
+    const x = Math.max(0, rt.left);
+    return { vw: innerWidth, ih: innerHeight, x, w: Math.min(rt.width, innerWidth - x), arriba, scTop: Math.max(0, rs.top), visAbajo,
+      scroll: sc.scrollTop, fin: rc.bottom - Math.max(0, rs.top) + sc.scrollTop + 24, maxScroll: sc.scrollHeight - sc.clientHeight };
+  }
+
+  // Foto del borrador POR PARTES: cuando no cabe en la ventana ni alejándolo, se recorre con scroll y se pegan las fotos
+  // una debajo de otra (la cabeza con Para y Asunto una sola vez). Chrome deja ~2 fotos por segundo: se espera entre cada una.
+  async function fotoLarga(win, tabId, maxAncho = 700) {
+    const en = async (pos) => (await chrome.scripting.executeScript({ target: { tabId }, func: redactarEn, args: [pos] }))[0].result;
+    let m = await en(0);
+    if (!m || m.error) return { error: (m && m.error) || "la página no respondió" };
+    const alto = m.visAbajo - m.scTop;
+    if (alto < 80) return { error: "la ventana del borrador quedó muy chica para fotografiarla" };
+    await chrome.windows.update(win, { focused: true }).catch(() => {});
+    await espera(600);
+    const tramos = []; let cubierto = 0, ultima = 0;
+    for (let i = 0; i < 30 && cubierto < m.fin; i++) {
+      if (i) { m = await en(cubierto); await espera(450); }
+      const pausa = 650 - (Date.now() - ultima); if (pausa > 0) await espera(pausa);
+      ultima = Date.now();
+      const img = await createImageBitmap(await (await fetch(await chrome.tabs.captureVisibleTab(win, { format: "png" }))).blob());
+      const k = img.width / m.vw, ky = img.height / m.ih, desde = Math.max(cubierto, m.scroll), hasta = Math.min(m.fin, m.scroll + alto); // a lo ancho y a lo alto por separado (como recortar)
+      if (hasta <= desde) break; // ya no avanzó (llegó al final del scroll)
+      if (!i && m.scTop > m.arriba) tramos.push({ img, sy: m.arriba * ky, sh: (m.scTop - m.arriba) * ky, alto: m.scTop - m.arriba, k, x: m.x, w: m.w }); // la cabeza, una vez
+      tramos.push({ img, sy: (m.scTop + desde - m.scroll) * ky, sh: (hasta - desde) * ky, alto: hasta - desde, k, x: m.x, w: m.w });
+      cubierto = hasta;
+      if (m.scroll >= m.maxScroll - 1 && cubierto < m.fin) break;
+    }
+    await en(0).catch(() => {});
+    if (!tramos.length) return { error: "no pude fotografiar el borrador" };
+    const k = tramos[0].k, sw = tramos[0].w * k, esc = Math.min(1, (maxAncho * 2) / sw), W = Math.round(sw * esc);
+    const H = Math.round(tramos.reduce((a, t) => a + t.alto * k, 0) * esc); // en pixeles "a lo ancho": la foto no sale estirada
+    const cv = new OffscreenCanvas(W, Math.min(H, 32000)), x = cv.getContext("2d");
+    x.fillStyle = "#fff"; x.fillRect(0, 0, cv.width, cv.height);
+    let y = 0;
+    for (const t of tramos) { const h = t.alto * k * esc; x.drawImage(t.img, t.x * t.k, t.sy, sw, t.sh, 0, y, W, h); y += h; }
+    const blob = await cv.convertToBlob({ type: "image/png" });
+    const url = await new Promise((rr) => { const fr = new FileReader(); fr.onload = () => rr(fr.result); fr.readAsDataURL(blob); });
+    return { img: { url, cssW: Math.round(tramos[0].w), px: [cv.width, cv.height], partes: tramos.length } };
+  }
+
   // ---- Recorte con marcas ----
   async function recortar(dataUrl, info, maxAncho = info.maxAncho || 900) {
     const img = await createImageBitmap(await (await fetch(dataUrl)).blob());
@@ -251,7 +312,11 @@
       await chrome.tabs.setZoomSettings(tabId, { mode: "automatic", scope: "per-tab" }).catch(() => {});
       await chrome.tabs.setZoom(tabId, 1).catch(() => {});
       await espera(900);
-      const f = await foto(w.id, tabId, enRedactar, null, []);
+      let f = await foto(w.id, tabId, enRedactar, null, []);
+      if (f && f.error && /no cabe/.test(f.error)) { // muy largo (varias capturas adentro): se regresa al 100 % y se fotografía por partes
+        await chrome.tabs.setZoom(tabId, 1).catch(() => {}); await espera(900);
+        f = await fotoLarga(w.id, tabId);
+      }
       return f && !f.error ? f.img : { error: (f && f.error) || "falló" };
     } catch (e) { return { error: e.message }; }
   }
