@@ -172,8 +172,10 @@ $("arrancar").onclick = async () => {
   try { localStorage.setItem("nvParams_" + r.nombre, JSON.stringify(params)); } catch (e) {}
   try { await arrancar(r.nombre, params, "jefe"); } catch (e) { estado("error", e.message); bitacora("No pude arrancar: " + e.message, "error"); }
 };
+$("token").onfocus = () => { if ($("token").value.startsWith("•")) $("token").value = ""; }; // v1.108.1: pegar encima de los puntitos ya no se ignora
+$("token").onblur = () => { if (!$("token").value && token) $("token").value = MASCARA; };
 $("token").onchange = async () => {
-  const v = $("token").value.trim();
+  const v = $("token").value.replace(/•/g, "").trim();
   if (v.startsWith("•")) return;
   token = v;
   await chrome.storage.local.set({ nvToken: v });

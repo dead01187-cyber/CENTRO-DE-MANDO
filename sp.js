@@ -124,8 +124,10 @@ async function mandarLlave(nombre) {
 
 // ---------- Botones y arranque ----------
 $("run").onclick = revisar;
+$("token").onfocus = () => { if ($("token").value.startsWith("•")) $("token").value = ""; }; // v1.108.1: pegar encima de los puntitos ya no se ignora
+$("token").onblur = () => { if (!$("token").value && token) $("token").value = MASCARA; };
 $("token").onchange = async () => {
-  const v = $("token").value.trim(); if (v.startsWith("•")) return;
+  const v = $("token").value.replace(/•/g, "").trim(); if (v.startsWith("•")) return;
   token = v; await chrome.storage.local.set({ nvToken: v }); $("token").value = v ? MASCARA : ""; revisar();
 };
 chrome.storage.onChanged.addListener((ch, area) => { // si pegan la clave en Navi, aquí también sirve
