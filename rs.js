@@ -12,14 +12,19 @@
 // · Seguimiento: si le contestaste y no volvió a escribir en N días, te lo pone en
 //   “Seguimiento” con un borrador; los de “más adelante” vuelven en ~90 días.
 // =====================================================================
-// ---------- Resi o Resi 2 (v1.82.0) ----------
-// Resi (rs.html) atiende las respuestas a los SMS de Texi (Seller); Resi 2 (rc.html) las de Compri (Buyer).
-// Es el mismo código: en Resi 2 cada dato "rs…" se guarda como "rc…" y "txEnviados" se lee de "cbEnviados".
-// Cada lead tiene un solo dueño (ver duenoDe): el agente que le escribió más reciente; si ninguno, su tipo en Lofty.
+// ---------- Resi o Resi 2 (v1.110.0: una cuenta de Lofty cada uno) ----------
+// Resi (rs.html): cuenta de Texi y Compri ("txKey"): las respuestas a los SMS de Texi (Sellers) y de Compri (Buyers).
+// Resi 2 (rc.html): cuenta de Texi 2 ("t2Key", OTRA cuenta de Lofty): las respuestas a los SMS de Texi 2.
+// Es el mismo código: en Resi 2 cada dato "rs…" se guarda como "rc…", "txEnviados" es "t2Enviados" y "txKey" es "t2Key".
 const YO = document.documentElement.dataset.mod === "rc" ? "rc" : "rs";
-const MI_AGENTE = YO === "rc" ? "cb" : "tx", NOMBRE = YO === "rc" ? "Resi 2" : "Resi", AGENTE_SMS = YO === "rc" ? "Compri" : "Texi";
-const RENOMBRA = (k) => (YO !== "rc" ? k : /^rs[A-Z]/.test(k) ? "rc" + k.slice(2) : k === "txEnviados" ? "cbEnviados" : k);
-const VUELVE = (k) => (YO !== "rc" ? k : /^rc[A-Z]/.test(k) ? "rs" + k.slice(2) : /^rs[A-Z]/.test(k) ? "otro:" + k : k === "cbEnviados" ? "txEnviados" : k === "txEnviados" ? "otro:txEnviados" : k);
+const CTA = YO === "rc" ? { llave: "t2Key", cuenta: "t2", nombre: "Texi 2" } : { llave: "txKey", cuenta: "tx", nombre: "Texi y Compri" };
+const MI_AGENTE = YO === "rc" ? "t2" : "tx", NOMBRE = YO === "rc" ? "Resi 2" : "Resi", AGENTE_SMS = YO === "rc" ? "Texi 2" : "Texi";
+const RC_LLAVES = { txEnviados: "t2Enviados", txKey: "t2Key" };
+const RENOMBRA = (k) => (YO !== "rc" ? k : /^rs[A-Z]/.test(k) ? "rc" + k.slice(2) : RC_LLAVES[k] || k);
+const VUELVE = (k) => { if (YO !== "rc") return k; if (/^rc[A-Z]/.test(k)) return "rs" + k.slice(2); if (/^rs[A-Z]/.test(k)) return "otro:" + k;
+  const de = Object.keys(RC_LLAVES).find((x) => RC_LLAVES[x] === k); return de || (RC_LLAVES[k] ? "otro:" + k : k); };
+// el lead es Buyer (de Compri) o Seller: cambia las preguntas que califican y la nota en Lofty
+const tipoDe = (c) => (c && c.tipo) || "seller";
 const almacen = {
   async get(keys) {
     const r = await chrome.storage.local.get([].concat(keys).map(RENOMBRA));
@@ -65,10 +70,10 @@ const SIN_RESPUESTA = new Set(["equivocado", "enojado", "baja"]); // a estos no 
 const NEXT_YEAR = { en: "Would it be helpful if I checked back with you next year?", es: "¿Le serviría si le vuelvo a contactar el próximo año?" };
 let cfg = { ...DEF }, casos = {}, corriendo = false, filtro = "abiertos", timer = null;
 
-// ---------- API de Lofty (cuenta de Texi) ----------
+// ---------- API de Lofty (la cuenta de este Resi) ----------
 async function api(path, opts = {}) {
   const { txKey } = await almacen.get("txKey");
-  if (!txKey) throw Object.assign(new Error("Falta la API key de la cuenta de Texi (ponla en la pestaña de Texi, en )."), { sinKey: true });
+  if (!txKey) throw Object.assign(new Error(`Falta la API key de la cuenta de Lofty de ${CTA.nombre} (ponla en la pestaña de ${YO === "rc" ? "Texi 2" : "Texi o de Compri"}).`), { sinKey: true });
   let r;
   for (let intento = 0; ; intento++) {
     r = await fetch("https://api.lofty.com" + path, {
@@ -95,7 +100,22 @@ const tiempo = (s) => {
 const entra = (x) => /^\s*in/i.test(String(x.direction || x.textDirection || ""));
 
 // ---------- Configuración ----------
+// v1.110.0: antes Resi 2 atendía a Compri con la cuenta de Texi. Ahora esos casos pasan a Resi (misma cuenta, como Buyers)
+// y Resi 2 empieza limpio con la cuenta de Texi 2. Se hace una sola vez (no se borra ningún lead de Lofty).
+async function pasarCuentas() {
+  const correr = async () => {
+    const st = await chrome.storage.local.get(["resiCuentasV110", "rsCasos", "rcCasos", "rsNoEscribir", "rcNoEscribir", "rsRespondieron", "rcRespondieron"]);
+    if (st.resiCuentasV110) return;
+    const rs = st.rsCasos || {}; let n = 0;
+    for (const [k, c] of Object.entries(st.rcCasos || {})) if (!rs[k]) { rs[k] = { ...c, tipo: "buyer" }; n++; }
+    await chrome.storage.local.set({ rsCasos: rs, rcCasos: {}, rsNoEscribir: { ...(st.rcNoEscribir || {}), ...(st.rsNoEscribir || {}) }, rcNoEscribir: {},
+      rsRespondieron: { ...(st.rcRespondieron || {}), ...(st.rsRespondieron || {}) }, rcRespondieron: {}, resiCuentasV110: { t: Date.now(), pasados: n } });
+    await chrome.storage.local.remove(["rcUltimo", "rcVistos"]);
+  };
+  try { await (navigator.locks ? navigator.locks.request("resi-cuentas", correr) : correr()); } catch (e) {}
+}
 async function cargar() {
+  await pasarCuentas();
   const { rsConfig = {}, rsCasos = {} } = await almacen.get(["rsConfig", "rsCasos"]);
   cfg = { ...DEF, ...rsConfig }; casos = rsCasos;
   if (cfg.nombre === "Christopher") { cfg.nombre = "Mark"; almacen.set({ rsConfig: cfg }); } // ahora se presenta como Mark
@@ -164,7 +184,7 @@ async function conIA(c, conv) {
   if (!cfg.ia || !svKey) return null;
   const historia = conv.slice(-12).map((m) => `${m.dir === "in" ? "LEAD" : "NOSOTROS"} (${new Date(m.t).toISOString().slice(0, 16)}): ${m.texto}`).join("\n");
   // Fase Anna 2: califica (cuándo, por qué, precio, agente), corto y humano; Resi 2 atiende compradores
-  const sistema = RESI_CORE.prompt({ nombre: cfg.nombre || DEF.nombre, asistente: !!cfg.asistente, tipo: YO === "rc" ? "buyer" : "seller", calif: c.calif || {}, NEXT_YEAR });
+  const sistema = RESI_CORE.prompt({ nombre: cfg.nombre || DEF.nombre, asistente: !!cfg.asistente, tipo: tipoDe(c), calif: c.calif || {}, NEXT_YEAR });
   const usuario = `Lead: ${c.nombre} ${c.apellido}${c.calle ? `, dueño de ${c.calle}${c.ciudad ? `, ${c.ciudad}` : ""}` : ""}. Etapa en Lofty: ${c.etapa || "?"}.\n\nConversación:\n${historia}`;
   try {
     if (window.PRESUPUESTO) { const pr = await PRESUPUESTO.revisar("resi"); if (!pr.ok) return null; } // Fase 3: tope diario (queda la clasificación por reglas)
@@ -287,9 +307,11 @@ async function completarNumeros(ids, alFrente) {
 }
 
 // ---------- Revisar ----------
-// ¿De quién es este lead: de Texi ("tx", lo atiende Resi) o de Compri ("cb", lo atiende Resi 2)?
+// ¿De quién es este lead: de Texi ("tx", Seller) o de Compri ("cb", Buyer)? Los dos los atiende Resi (misma cuenta).
 // 1) el que le escribió más reciente; 2) si ninguno, su tipo en Lofty (Buyer sin Seller → Compri); se guarda en smsDueno.
+// En Resi 2 todo es de Texi 2 (su propia cuenta).
 async function duenoDe(id) {
+  if (YO === "rc") return "t2";
   const { txEnviados = {}, cbEnviados = {}, smsDueno = {} } = await chrome.storage.local.get(["txEnviados", "cbEnviados", "smsDueno"]);
   const t1 = (txEnviados[id] || {}).t || 0, t2 = (cbEnviados[id] || {}).t || 0;
   if (t1 || t2) return t2 > t1 ? "cb" : "tx";
@@ -305,20 +327,13 @@ async function duenoDe(id) {
   await chrome.storage.local.set({ smsDueno: act });
   return d;
 }
-// Un caso que ya no es mío (el lead es del otro agente) se pasa a la lista del otro Resi
-async function traspasar(id) {
-  const otra = YO === "rc" ? "rsCasos" : "rcCasos";
-  const { [otra]: suyos = {} } = await chrome.storage.local.get(otra);
-  if (!suyos[id]) suyos[id] = casos[id];
-  await chrome.storage.local.set({ [otra]: suyos });
-  delete casos[id]; await guardarCasos();
-}
 
 async function revisar(aMano) {
   if (corriendo) return;
   corriendo = true; $("run").disabled = true;
   window.robot && robot.set("trabajando", "Leyendo las respuestas a los SMS…");
-  const { rsUltimo, txEnviados = {} } = await almacen.get(["rsUltimo", "txEnviados"]);
+  const st = await almacen.get(["rsUltimo", "txEnviados", "cbEnviados"]), rsUltimo = st.rsUltimo;
+  const txEnviados = YO === "rc" ? st.txEnviados || {} : { ...(st.cbEnviados || {}), ...(st.txEnviados || {}) }; // Resi: a quién le escribieron Texi y Compri
   const ahora = Date.now(), desde = rsUltimo ? rsUltimo - 15 * 60e3 : ahora - 14 * D;
   let ids = [], via = "agente", nuevos = 0, avisar = [];
   try {
@@ -331,8 +346,8 @@ async function revisar(aMano) {
     }
     // Casos abiertos: también se releen (para ver si ya les contestaste o volvieron a escribir)
     for (const [k, c] of Object.entries(casos)) if (!["descartado"].includes(c.estado) && ahora - (c.t || 0) < 30 * D && !ids.includes(k)) ids.push(k);
-    // Solo los leads de mi agente (Texi → Resi, Compri → Resi 2); los casos del otro se le pasan
-    { const mios = []; for (const id of ids) { const d = await duenoDe(id); if (d === MI_AGENTE) mios.push(id); else if (casos[id]) await traspasar(id); } ids = mios; }
+    // De quién es cada lead (Texi → Seller, Compri → Buyer): así califica con las preguntas correctas
+    const tipos = {}; for (const id of ids) tipos[id] = (await duenoDe(id)) === "cb" ? "buyer" : "seller";
     // Fase Anna 1: los leads que trabaja Anna (en su pool y sin silenciar) los atiende ella, no Resi
     if (window.Cerebro) {
       let pool = null; try { pool = new Set((await Cerebro.poolAnna()).map((x) => x.leadId)); } catch (e) { pool = null; }
@@ -350,6 +365,7 @@ async function revisar(aMano) {
       if (!ent.length) continue;
       const ultIn = ent[ent.length - 1], ultOut = [...conv].reverse().find((m) => m.dir === "out");
       const c = casos[id] || { leadId: id, creado: ahora, estado: "abierto" };
+      if (!c.tipo) c.tipo = tipos[id] || "seller";
       const nuevaEntrada = !c.ultimoId || c.ultimoId !== ultIn.id;
       // ¿Ya le contestaste (desde Lofty o desde aquí) después de su último mensaje?
       const contestado = ultOut && ultOut.t > ultIn.t;
@@ -378,14 +394,14 @@ async function revisar(aMano) {
         // Fase 1: baja PERMANENTE. Aunque después escriba otra cosa, ya no se le vuelve a mandar SMS.
         if (["baja", "equivocado", "enojado"].includes(cat)) {
           c.bajaPermanente = c.bajaPermanente || cat;
-          try { await SMS.marcarBaja({ leadId: id, cuenta: "tx", tels: c.telResp ? [c.telResp] : (c.tels || []), motivo: cat, fuente: NOMBRE }); }
+          try { await SMS.marcarBaja({ leadId: id, cuenta: CTA.cuenta, tels: c.telResp ? [c.telResp] : (c.tels || []), motivo: cat, fuente: NOMBRE }); }
           catch (e) { decir(`No pude guardar la baja de ${c.nombre || id}: ${e.message}`, "error"); }
         }
         if (["no", "mas_tarde"].includes(cat)) c.nextYear = true;
         nuevos++;
         for (const m of desdeUlt) vistos.add(m.id);
         if (cfg.notas && c.nota !== ultIn.id) { // una nota (en inglés) por cada respuesta nueva, con la calificación
-          try { await api("/v1.0/notes", { method: "POST", body: { leadId: Number(id), content: RESI_CORE.notaEn({ texto, categoria: CAT_EN[cat] || cat, summary: c.summary, calif: c.calif || {}, etapa: c.etapaSugerida || "", tipo: YO === "rc" ? "buyer" : "seller" }) } }); c.nota = ultIn.id; }
+          try { await api("/v1.0/notes", { method: "POST", body: { leadId: Number(id), content: RESI_CORE.notaEn({ texto, categoria: CAT_EN[cat] || cat, summary: c.summary, calif: c.calif || {}, etapa: c.etapaSugerida || "", tipo: tipoDe(c) }) } }); c.nota = ultIn.id; }
           catch (e) { /* la nota es opcional */ }
         }
         if (["interesado", "pregunta", "caliente", "sensible"].includes(cat)) avisar.push(c);
@@ -440,12 +456,12 @@ async function quitarLimpiados() {
   const reg = { ...liLimpiados };
   const ctaLi = liConfig.cuenta === "tx" ? "tx" : "lofty"; // limpiezas de antes de esta versión
   for (const c of (liUltimo && liUltimo.movidos) || []) { const k = `${ctaLi}:${c.id}`; if (!reg[k]) reg[k] = { t: liUltimo.t, motivo: c.motivo, nombre: c.nombre || "", cuenta: ctaLi }; }
-  const otros = Object.values(reg).filter((x) => x.cuenta !== "tx" && x.nombre);
+  const otros = Object.values(reg).filter((x) => x.cuenta !== CTA.cuenta && x.nombre);
   let n = 0;
   for (const [id, c] of Object.entries(casos)) {
     if (c.estado === "limpiado") continue;
-    // misma cuenta que Resi (la de Texi): por id; si Limpi limpió la otra cuenta: por nombre, y solo bajas/equivocados/enojados
-    const x = reg[`tx:${id}`] || (SIN_RESPUESTA.has(c.categoria) && otros.find((l) => normNombre(l.nombre) && normNombre(l.nombre) === normNombre(`${c.nombre || ""} ${c.apellido || ""}`)));
+    // misma cuenta que este Resi: por id; si Limpi limpió otra cuenta: por nombre, y solo bajas/equivocados/enojados
+    const x = reg[`${CTA.cuenta}:${id}`] || (SIN_RESPUESTA.has(c.categoria) && otros.find((l) => normNombre(l.nombre) && normNombre(l.nombre) === normNombre(`${c.nombre || ""} ${c.apellido || ""}`)));
     if (!x || (c.ultimoT || 0) > x.t) continue; // escribió después de la limpieza: se queda
     c.estado = "limpiado"; c.limpiadoT = x.t; c.limpiadoPor = x.motivo; n++;
   }
@@ -458,7 +474,7 @@ async function pasarBajasATexi() {
   // Fase 1: las bajas que ya existían antes de esta versión también quedan permanentes
   for (const [k, c] of Object.entries(casos)) if (["baja", "equivocado", "enojado"].includes(c.categoria) && !c.bajaPermanente) {
     c.bajaPermanente = c.categoria;
-    try { await SMS.marcarBaja({ leadId: k, cuenta: "tx", tels: c.telResp ? [c.telResp] : (c.tels || []), motivo: c.categoria, fuente: NOMBRE }); } catch (e) {}
+    try { await SMS.marcarBaja({ leadId: k, cuenta: CTA.cuenta, tels: c.telResp ? [c.telResp] : (c.tels || []), motivo: c.categoria, fuente: NOMBRE }); } catch (e) {}
   }
   const no = {};
   for (const [k, c] of Object.entries(casos)) if (["baja", "equivocado", "enojado"].includes(c.categoria) || c.bajaPermanente) no[k] = { t: c.ultimoT || c.t, motivo: c.bajaPermanente || c.categoria };
@@ -481,24 +497,25 @@ async function vigilar() {
 // ---------- Acciones (todas con tu OK) ----------
 // ---------- Fase Anna 2: respuestas automáticas (si apagas "aprobar cada respuesta") ----------
 const AUTO_OK = new Set(["interesado", "caliente", "pregunta", "otro", "seguimiento", "no", "mas_tarde"]);
-async function turnoNumero() { // ritmo humano: mismo candado que Texi y Compri (salen del mismo número)
+async function turnoNumero() { // ritmo humano: mismo candado que el agente que sale del mismo número (Texi/Compri o Texi 2)
+  const ULT = CTA.cuenta === "tx" ? "smsUltimoTx" : "smsUltimo_" + CTA.cuenta;
   const correr = async () => {
-    const { smsUltimoTx: u = 0 } = await chrome.storage.local.get("smsUltimoTx");
+    const { [ULT]: u = 0 } = await chrome.storage.local.get(ULT);
     let w = u + 6000 + Math.random() * 6000 - Date.now();
-    const p = window.SMS && SMS.turnoCompartido ? await SMS.turnoCompartido("tx", Math.max(0, w)) : null; // Fase B: turno entre todos (puente)
+    const p = window.SMS && SMS.turnoCompartido ? await SMS.turnoCompartido(CTA.cuenta, Math.max(0, w)) : null; // Fase B: turno entre todos (puente)
     if (p != null) w = Math.max(w, p);
     if (w > 0) await sleep(w);
-    await chrome.storage.local.set({ smsUltimoTx: Date.now() });
+    await chrome.storage.local.set({ [ULT]: Date.now() });
   };
-  return navigator.locks ? navigator.locks.request("sms-numero-tx", correr) : correr();
+  return navigator.locks ? navigator.locks.request("sms-numero-" + CTA.cuenta, correr) : correr();
 }
 async function enviarAuto(id) {
   const c = casos[id]; if (!c) return false;
   const texto = personalizar(c.borrador || "", c), num = c.telResp && (c.tels || []).includes(c.telResp) ? c.telResp : (c.tels || [])[0];
   if (!texto || !num || !esCA(num)) return false;
-  if (c.bajaPermanente || (await SMS.bajaDe({ tel: num, leadId: id, cuenta: "tx" }))) return false;
+  if (c.bajaPermanente || (await SMS.bajaDe({ tel: num, leadId: id, cuenta: CTA.cuenta }))) return false;
   if (!(await cerebroDeja(id, true))) return false;
-  const pol = await SMS.puedeMandar({ tel: num, leadId: id, cuenta: "tx", fuente: NOMBRE });
+  const pol = await SMS.puedeMandar({ tel: num, leadId: id, cuenta: CTA.cuenta, fuente: NOMBRE });
   if (!pol.ok) { await SMS.anotar({ fuente: NOMBRE, leadId: id, tel: num, estado: "bloqueado", motivo: pol.motivo }); c.autoPendiente = pol.motivo; return false; }
   await turnoNumero();
   try { await api("/v1.0/message/sms/send", { method: "POST", body: { leadId: Number(id), content: texto, phoneNumber: num, phoneCode: "1" } }); }
@@ -553,7 +570,7 @@ $("atenderTodos").onclick = atenderTodos;
 // Fase Anna 1: el Cerebro antes de mandar (24 h entre todos, una persona le escribió, está con Anna). Falla cerrada.
 async function cerebroDeja(id, esRespuesta) {
   if (!window.Cerebro) return true;
-  const cb = await Cerebro.puedo({ leadId: id, canal: "sms", robot: NOMBRE, llave: "txKey", esRespuesta });
+  const cb = await Cerebro.puedo({ leadId: id, canal: "sms", robot: NOMBRE, llave: CTA.llave, esRespuesta });
   if (!cb.ok) { await SMS.anotar({ fuente: NOMBRE, leadId: id, estado: "bloqueado", motivo: "Cerebro: " + cb.motivo }); decir(`No mandé el SMS. Cerebro: ${cb.motivo}.`, cb.codigo === "error" ? "error" : undefined); }
   return cb.ok;
 }
@@ -564,7 +581,7 @@ async function mandar(id) {
   if (!texto) { ver("El mensaje está vacío."); return; }
   if (!num || !esCA(num)) { ver("Este lead no tiene número de California para contestarle."); return; }
   if (SIN_RESPUESTA.has(c.categoria) && !(await preguntar(`${c.nombre} está marcado como “${CAT[c.categoria].txt}”. ¿Seguro que le quieres escribir?`, "Sí, escribirle", "No"))) return;
-  { const b = await SMS.bajaDe({ tel: num, leadId: id, cuenta: "tx" }); if (b || c.bajaPermanente) { ver(`No se puede: ${c.nombre || "este lead"} tiene baja permanente (${(b && b.motivo) || c.bajaPermanente}). No le mandé nada.`); return; } }
+  { const b = await SMS.bajaDe({ tel: num, leadId: id, cuenta: CTA.cuenta }); if (b || c.bajaPermanente) { ver(`No se puede: ${c.nombre || "este lead"} tiene baja permanente (${(b && b.motivo) || c.bajaPermanente}). No le mandé nada.`); return; } }
   if (!(await preguntar(`Mandar este SMS a ${`${c.nombre} ${c.apellido}`.trim()} · ${bonito(num)}:\n\n“${texto}”\n\nUn SMS mandado ya no se puede borrar.`, "Mandar", "Cancelar"))) { ver("No mandé nada."); return; }
   await enviarRespuesta(id, num, texto);
 }
@@ -575,9 +592,9 @@ async function enviarRespuesta(id, num, texto, desde = "") {
   const quien = `${c.nombre || ""} ${c.apellido || ""}`.trim() || "este lead";
   if (!texto) return { ok: false, msg: "El mensaje está vacío." };
   if (!num || !esCA(num)) return { ok: false, msg: "Este lead no tiene número de California para contestarle." };
-  { const b = await SMS.bajaDe({ tel: num, leadId: id, cuenta: "tx" }); if (b || c.bajaPermanente) { const msg = `${quien} tiene baja permanente (${(b && b.motivo) || c.bajaPermanente}). No le mandé nada.`; ver("No se puede: " + msg); return { ok: false, msg }; } }
+  { const b = await SMS.bajaDe({ tel: num, leadId: id, cuenta: CTA.cuenta }); if (b || c.bajaPermanente) { const msg = `${quien} tiene baja permanente (${(b && b.motivo) || c.bajaPermanente}). No le mandé nada.`; ver("No se puede: " + msg); return { ok: false, msg }; } }
   if (!(await cerebroDeja(id, true))) return { ok: false, msg: "El Cerebro no dejó mandarlo (ya le escribieron hace poco o lo está atendiendo otra persona)." };
-  const pol = await SMS.puedeMandar({ tel: num, leadId: id, cuenta: "tx", fuente: NOMBRE });
+  const pol = await SMS.puedeMandar({ tel: num, leadId: id, cuenta: CTA.cuenta, fuente: NOMBRE });
   if (!pol.ok) { await SMS.anotar({ fuente: NOMBRE, leadId: id, tel: num, estado: "bloqueado", motivo: pol.motivo }); decir(`No mandé el SMS: ${pol.motivo}.`, "error"); return { ok: false, msg: `No lo mandé: ${pol.motivo}.` }; }
   try {
     try { await api("/v1.0/message/sms/send", { method: "POST", body: { leadId: Number(id), content: texto, phoneNumber: num, phoneCode: "1" } }); }
@@ -594,7 +611,7 @@ async function enviarRespuesta(id, num, texto, desde = "") {
 }
 async function moverBaja(id) {
   const c = casos[id]; if (!c || !cfg.etapaBaja) { ver("Escribe arriba la etapa para las bajas."); return; }
-  if (!(await preguntar(`Mover a ${`${c.nombre} ${c.apellido}`.trim()} a la etapa “${cfg.etapaBaja}” en Lofty (cuenta de Texi y Compri)?`, "Mover", "Cancelar"))) return;
+  if (!(await preguntar(`Mover a ${`${c.nombre} ${c.apellido}`.trim()} a la etapa “${cfg.etapaBaja}” en Lofty (cuenta de ${CTA.nombre})?`, "Mover", "Cancelar"))) return;
   try {
     await api(`/v1.0/leads/${encodeURIComponent(id)}`, { method: "PUT", body: { stage: cfg.etapaBaja } });
     Object.assign(c, { estado: "descartado", etapa: cfg.etapaBaja, movido: Date.now() }); await guardarCasos(); pintar();
@@ -643,7 +660,7 @@ function pintar() {
         <span class="hint">${fecha(c.ultimoT)}</span></div>
       <small>${tels.map(bonito).join(" · ") || "sin número de CA"}${c.calle ? ` · ${esc(c.calle)}${c.ciudad ? ", " + esc(c.ciudad) : ""}` : ""}${c.etapa ? ` · ${esc(c.etapa)}` : ""}${c.texi ? " · le escribió Texi" : ""}</small>
       ${c.resumen ? `<small>${esc(c.resumen)}</small>` : ""}
-      ${c.calif && Object.values(c.calif).some(Boolean) ? `<small class="calif">${[["cuando", YO === "rc" ? "Cuándo compra" : "Cuándo vende"], ["porque", YO === "rc" ? "Qué busca" : "Por qué"], ["precio", YO === "rc" ? "Presupuesto" : "Precio"], ["agente", "Agente"]].map(([k, t]) => `${t}: <b>${esc(c.calif[k] || "?")}</b>`).join(" · ")}</small>` : ""}
+      ${c.calif && Object.values(c.calif).some(Boolean) ? `<small class="calif">${[["cuando", tipoDe(c) === "buyer" ? "Cuándo compra" : "Cuándo vende"], ["porque", tipoDe(c) === "buyer" ? "Qué busca" : "Por qué"], ["precio", tipoDe(c) === "buyer" ? "Presupuesto" : "Precio"], ["agente", "Agente"]].map(([k, t]) => `${t}: <b>${esc(c.calif[k] || "?")}</b>`).join(" · ")}</small>` : ""}
       ${c.etapaSugerida ? `<div class="row"><span class="hint">Etapa sugerida: <b>${esc(c.etapaSugerida)}</b> (está en “${esc(c.etapa || "?")}”)</span><button class="mini" data-a="etapa">Mover a “${esc(c.etapaSugerida)}”</button></div>` : ""}
       ${c.categoria === "sensible" && abierto ? `<small class="aviso">Preguntó algo legal, de financiamiento o de herencia/trust: no le contesté. Atiéndelo tú.</small>` : ""}
       ${c.autoPendiente && abierto ? `<small class="aviso">No salió solo: ${esc(c.autoPendiente)}</small>` : ""}
@@ -667,7 +684,7 @@ function pintar() {
 }
 document.querySelectorAll("[data-f]").forEach((b) => (b.onclick = () => { filtro = b.dataset.f; pintar(); }));
 
-// ---------- SMS personalizado a cualquier lead (cuenta de Texi) ----------
+// ---------- SMS personalizado a cualquier lead (la cuenta de este Resi) ----------
 let elegido = null;
 async function buscarLeads() {
   const q = $("qLead").value.trim();
@@ -681,7 +698,7 @@ async function buscarLeads() {
       const tels = telsDe(l);
       return `<li data-i="${i}" style="cursor:pointer"><div class="addr"><b>${esc(`${l.firstName || ""} ${l.lastName || ""}`.trim() || "(sin nombre)")}</b>
         <small>${esc(l.stage || "")}${tels.length ? " · " + tels.map(bonito).join(" · ") : " · sin número de CA"}</small></div></li>`;
-    }).join("") : `<li class="empty">No encontré leads con “${esc(q)}” en la cuenta de Texi y Compri.</li>`;
+    }).join("") : `<li class="empty">No encontré leads con “${esc(q)}” en la cuenta de ${CTA.nombre}.</li>`;
     $("resLeads").querySelectorAll("li[data-i]").forEach((li) => (li.onclick = () => elegir(ls[+li.dataset.i])));
     ver(ls.length ? `Encontré ${ls.length} lead(s). Toca uno para escribirle.` : "Sin resultados.");
   } catch (e) { decir(e.sinKey ? e.message : `No pude buscar en Lofty: ${e.message}`, "error"); }
@@ -715,11 +732,11 @@ async function mandarPersonalizado() {
   if (!num || !esCA(num)) { ver("Este lead no tiene número de California."); return; }
   // Fase 1: a una baja ya no se le puede escribir (antes bastaba un clic extra)
   const { rsNoEscribir = {} } = await almacen.get("rsNoEscribir");
-  const b = await SMS.bajaDe({ tel: num, leadId: elegido.id, cuenta: "tx" });
+  const b = await SMS.bajaDe({ tel: num, leadId: elegido.id, cuenta: CTA.cuenta });
   if (b || rsNoEscribir[elegido.id]) { ver(`No se puede: ${elegido.nombre || "este lead"} tiene baja (${(b && b.motivo) || rsNoEscribir[elegido.id].motivo}). No le mandé nada.`); return; }
   if (!(await preguntar(`Mandar este SMS a ${`${elegido.nombre} ${elegido.apellido}`.trim()} · ${bonito(num)}:\n\n“${texto}”\n\nUn SMS mandado ya no se puede borrar.`, "Mandar", "Cancelar"))) { ver("No mandé nada."); return; }
   if (!(await cerebroDeja(elegido.id, false))) return;
-  const pol = await SMS.puedeMandar({ tel: num, leadId: elegido.id, cuenta: "tx", fuente: NOMBRE });
+  const pol = await SMS.puedeMandar({ tel: num, leadId: elegido.id, cuenta: CTA.cuenta, fuente: NOMBRE });
   if (!pol.ok) { await SMS.anotar({ fuente: NOMBRE, leadId: elegido.id, tel: num, estado: "bloqueado", motivo: pol.motivo }); decir(`No mandé el SMS: ${pol.motivo}.`, "error"); return; }
   $("compoMandar").disabled = true;
   try {
@@ -759,7 +776,7 @@ chrome.storage.onChanged.addListener((ch0, area) => { const ch = cambiosMios(ch0
 (async () => {
   await cargar(); pintar(); programar(); quitarLimpiados();
   const { txKey, rsUltimo } = await almacen.get(["txKey", "rsUltimo"]);
-  if (!txKey) ver("Uso la misma cuenta de Lofty que Texi y Compri: pon su API key en la pestaña de Texi o de Compri.");
+  if (!txKey) ver(YO === "rc" ? "Uso la cuenta de Lofty de Texi 2: pon su API key en la pestaña de Texi 2." : "Uso la misma cuenta de Lofty que Texi y Compri: pon su API key en la pestaña de Texi o de Compri.");
   else if (cfg.auto && (!rsUltimo || Date.now() - rsUltimo > cfg.cadaMin * 60e3)) setTimeout(() => revisar(false), 4000);
 })();
 
