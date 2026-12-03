@@ -16,6 +16,11 @@ for (const pag of ["sp.html", "navi.html"]) {
       // y al hacer clic en el cuadro se vacía para pegar limpio
       await p.click("#token"); assert.equal(await p.inputValue("#token"), "");
       await p.click("body", { position: { x: 5, y: 5 } }); assert.match(await p.inputValue("#token"), /^•+$/);
+      // v1.109.0: pegar con el teclado y luego picar en otro lado no borra la clave (el cambio que llega con los puntitos se ignora)
+      await p.fill("#token", "clave-tecleada-9"); await p.dispatchEvent("#token", "change");
+      await p.click("body", { position: { x: 5, y: 5 } }); await p.waitForTimeout(400);
+      assert.equal((await amb.leer("nvToken")).nvToken, "clave-tecleada-9");
+      assert.match(await p.inputValue("#token"), /^•+$/);
     } finally { await amb.cerrar(); }
   });
 }

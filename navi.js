@@ -175,8 +175,8 @@ $("arrancar").onclick = async () => {
 $("token").onfocus = () => { if ($("token").value.startsWith("•")) $("token").value = ""; }; // v1.108.1: pegar encima de los puntitos ya no se ignora
 $("token").onblur = () => { if (!$("token").value && token) $("token").value = MASCARA; };
 $("token").onchange = async () => {
-  const v = $("token").value.replace(/•/g, "").trim();
-  if (v.startsWith("•")) return;
+  const crudo = $("token").value; if (crudo && /^•+$/.test(crudo.trim())) return; // v1.109.0: solo los puntitos = la clave guardada, no se borra
+  const v = crudo.replace(/•/g, "").trim();
   token = v;
   await chrome.storage.local.set({ nvToken: v });
   $("token").value = v ? MASCARA : "";
