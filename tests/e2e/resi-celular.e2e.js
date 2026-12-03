@@ -1,0 +1,87 @@
+// =====================================================================
+// Resi y Resi 2 en el celular (v1.109.0), de punta a punta: Resi (extensión real) ↔ puente real ↔ "celular"
+// (un navegador aparte que abre la página del control). Lofty es falso: no sale ningún SMS real.
+// =====================================================================
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { spawn, spawnSync } = require("node:child_process");
+const fs = require("node:fs"), os = require("node:os"), path = require("node:path");
+const { chromium } = require("playwright");
+const { abrir } = require("./ambiente");
+const { apagar } = require("./procesos");
+
+const RAIZ = path.resolve(__dirname, "../..");
+const PY = ["python3", "python"].find((p) => spawnSync(p, ["--version"]).status === 0);
+const PUERTO = "8792";
+const esperar = async (fn, ms = 20000) => { const t0 = Date.now(); for (;;) { const v = await fn(); if (v) return v; if (Date.now() - t0 > ms) throw new Error("se acabó el tiempo"); await new Promise((r) => setTimeout(r, 250)); } };
+const T = Date.parse("2026-01-15T17:55:00Z");
+const caso = (leadId, nombre, extra = {}) => ({ leadId, nombre, apellido: "Test", estado: "atender", categoria: "interesado", tels: ["9495550123", "7145550456"],
+  conv: [{ dir: "out", texto: "Hi! It's Mark", t: T - 3600e3 }, { dir: "in", texto: "Yes, how much is my home worth?", t: T }], ultimoT: T, borrador: "Hi {nombre}!", domicilio: "3790 Fairmeade Rd", ...extra });
+
+test("Resi en el celular: ve a quién contestar (sin números completos), contesta con las reglas de la Mac y cierra", { skip: !PY && "no hay python3" }, async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "resi-cel-")), home = path.join(tmp, "navi"); fs.mkdirSync(home);
+  const amb = await abrir({ permitir: ["http://127.0.0.1:8765/"], storage: { txKey: "llave-texi",
+    rsCasos: { "501": caso("501", "Ana"), "502": caso("502", "Beto"), "503": caso("503", "Caro", { estado: "respondido" }) },
+    rcCasos: { "601": caso("601", "Dani", { tels: ["7145550789"] }) } } });
+  fs.writeFileSync(path.join(home, "config.json"), JSON.stringify({ extension_id: amb.id, cdp_url: "http://127.0.0.1:9", llavero: "archivo" }));
+  const puente = spawn(PY, [path.join(RAIZ, "puente", "puente.py")], { env: { ...process.env, NAVI_HOME: home, NAVI_SIN_LOG: "1", NAVI_CONTROL_PUERTO: PUERTO }, stdio: "ignore" });
+  const cel = await chromium.launch();
+  try {
+    const token = await esperar(() => { try { return fs.readFileSync(path.join(home, "token"), "utf8").trim(); } catch (e) { return ""; } });
+    await esperar(async () => (await fetch("http://127.0.0.1:8765/salud", { headers: { "X-Navi-Token": token } }).catch(() => ({}))).status === 200);
+    await amb.sw.evaluate((t) => chrome.storage.local.set({ nvToken: t }), token);
+    const rs = await amb.pagina("rs.html"), rc = await amb.pagina("rc.html");
+    // prender el control en Marki y emparejar el "celular"
+    const al = await amb.pagina("al.html");
+    await al.waitForFunction(() => /Apagado/.test(document.getElementById("ctlTxt").textContent), null, { timeout: 15000 });
+    await al.click("#ctlBtn");
+    await al.waitForFunction(() => /^\d{3} \d{3}$/.test(document.getElementById("ctlCodigo").textContent), null, { timeout: 15000 });
+    const codigo = (await al.textContent("#ctlCodigo")).replace(/\D/g, "");
+    const tel = await (await cel.newContext({ viewport: { width: 390, height: 780 } })).newPage();
+    tel.on("dialog", (d) => d.accept());
+    await tel.goto(`http://127.0.0.1:${PUERTO}/`);
+    await tel.fill("#cod", codigo); await tel.click("#conectar");
+    await tel.waitForSelector("#tabs:not([hidden])", { timeout: 15000 });
+    await tel.click('#tabs button[data-t="resi"]');
+    // Resi y Resi 2 suben sus casos "por atender" (Caro ya estaba respondida: no sale)
+    await tel.waitForFunction(() => document.querySelectorAll("#resiLista .caso").length === 3, null, { timeout: 30000 });
+    const txt = await tel.textContent("#resiLista");
+    assert.match(txt, /Ana Test/); assert.match(txt, /Beto Test/); assert.match(txt, /Dani Test/); assert.doesNotMatch(txt, /Caro/);
+    assert.match(txt, /Yes, how much is my home worth\?/);
+    assert.equal(await tel.textContent("#badge"), "3");
+    const clave = await tel.evaluate(() => localStorage.getItem("markiClave"));
+    const visto = JSON.stringify(await (await fetch(`http://127.0.0.1:${PUERTO}/resi`, { headers: { "X-Control": clave } })).json());
+    for (const s of ["9495550123", "7145550456", "7145550789", "Fairmeade", "llave-texi"]) assert.ok(!visto.includes(s), "no sale al celular: " + s);
+    assert.match(visto, /•••0456/);
+
+    // Contestar a Ana al segundo número, desde el celular → lo manda Resi en la Mac (Lofty falso)
+    const ana = tel.locator(".caso", { hasText: "Ana Test" });
+    await ana.locator("select").selectOption("1");
+    await ana.locator("textarea").fill("Hi {nombre}! Happy to send you a free home value report.");
+    await ana.locator("button.mandar").click();
+    await esperar(() => amb.lofty.estado.sms.length === 1, 30000);
+    const sms = amb.lofty.estado.sms[0];
+    assert.equal(sms.phoneNumber, "7145550456"); assert.equal(sms.leadId, 501);
+    assert.match(sms.content, /^Hi Ana! Happy/);
+    await tel.waitForFunction(() => /✓ Listo: le contesté a Ana Test/.test(document.getElementById("resiAviso").textContent), null, { timeout: 20000 });
+    assert.equal((await amb.leer("rsCasos")).rsCasos["501"].estado, "respondido");
+    await rs.waitForFunction(() => /Desde el celular/.test(document.body.textContent), null, { timeout: 10000 });
+
+    // "Ya lo atendí" en Resi 2 → Dani pasa a Cerrados, sin SMS
+    await tel.waitForFunction(() => !/Ana Test/.test(document.getElementById("resiLista").textContent), null, { timeout: 20000 });
+    await tel.locator(".caso", { hasText: "Dani Test" }).locator("button.cerrar").click();
+    await esperar(async () => (await amb.leer("rcCasos")).rcCasos["601"].estado === "descartado", 30000);
+    await tel.waitForFunction(() => document.querySelectorAll("#resiLista .caso").length === 1, null, { timeout: 20000 });
+    assert.equal(amb.lofty.estado.sms.length, 1, "cerrar no manda nada");
+
+    // Un caso que ya no está por atender: el puente no acepta la orden
+    const r = await fetch(`http://127.0.0.1:${PUERTO}/resi/orden`, { method: "POST", headers: { "X-Control": clave, "Content-Type": "application/json" }, body: JSON.stringify({ cuenta: "rs", tipo: "mandar", caso: "503", texto: "hola", tel: 0 }) });
+    assert.equal(r.status, 400);
+    // Apagar el control → el puerto se cierra
+    await al.click("#ctlBtn");
+    await al.waitForFunction(() => /Apagado/.test(document.getElementById("ctlTxt").textContent), null, { timeout: 15000 });
+    await esperar(async () => fetch(`http://127.0.0.1:${PUERTO}/`).then(() => false, () => true));
+    void rc;
+    assert.deepEqual(amb.errores, []);
+  } finally { await cel.close(); await apagar(puente); await amb.cerrar(); fs.rmSync(tmp, { recursive: true, force: true }); }
+});

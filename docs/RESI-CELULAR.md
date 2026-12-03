@@ -1,0 +1,43 @@
+# Resi y Resi 2 en el celular (v1.109.0)
+
+Para dar seguimiento desde el celular cuando un cliente contesta: ves a quién hay que contestar,
+le contestas o lo cierras ("Ya lo atendí"). Funciona **donde sea** con Tailscale (o en la misma WiFi).
+
+## Cómo funciona (sencillo)
+
+- Es la **misma página del Control de Marki**, ahora con dos pestañas: **Marki** y **Resi**.
+- Resi y Resi 2 (en tu Mac) le pasan al puente, cada 4 segundos, la lista de "Por atender":
+  nombre, categoría, resumen, la plática reciente y el borrador.
+- **El celular nunca ve el número completo** (solo `•••0456`), ni el domicilio, ni llaves.
+- Cuando picas **Mandar**, el celular **no** manda el SMS: deja la orden en el puente y **tu Mac la manda**
+  con las mismas reglas de siempre (horario, Cerebro, bajas/STOP, límites). Te llega "✓ Listo" o "✗ por qué no".
+- **Ya lo atendí** = lo mismo que el botón en la Mac: pasa a Cerrados, no manda nada.
+- La página **vibra** cuando un cliente escribe algo nuevo (con la página abierta). No hay avisos por Teams.
+- Los datos de los clientes viven **solo en memoria** del puente; nunca se escriben en disco y se borran al apagar el control.
+
+## Seguridad
+
+- El control está **apagado** por defecto. Se prende en Marki (botón del Control).
+- Solo acepta conexiones de la red local o de **Tailscale** (100.64.0.0/10). Nada de internet abierto.
+- El celular se empareja con un **código de 6 dígitos** que ves en la Mac; "Desconectar celulares" lo corta.
+- Solo hay dos órdenes: `mandar` y `cerrar`, y solo para clientes que siguen "Por atender". Todo se valida.
+- El puente de la Mac (127.0.0.1:8765) sigue igual: con su clave y sin ejecutar código.
+
+## Pasos para dejarlo listo (una sola vez)
+
+1. Instala **Tailscale** en tu Mac (tailscale.com/download) y entra con tu cuenta.
+2. Instala **Tailscale** en tu celular (App Store / Play Store) y entra con **la misma cuenta**.
+3. Actualiza la extensión y el puente:
+   `bash ~/Downloads/CENTRO-DE-MANDO-claude-peaceful-fermi-mfgt13/actualizar.sh resi-celular`
+4. En el Centro de Mando abre **Marki** → **Control desde el celular** → **Prender**.
+   Ahí sale la dirección de Tailscale (empieza con `http://100.`) y un código.
+5. En el celular abre esa dirección, escribe el código y pica la pestaña **Resi**.
+   Tip: "Agregar a pantalla de inicio" para tenerla como app.
+
+Para que funcione, la Mac debe estar prendida con el Centro de Mando abierto (Resi y Resi 2 trabajan ahí).
+
+## Pruebas
+
+- `tests/puente/test_control.py`: sin números completos ni domicilio, órdenes validadas y entregadas una vez,
+  nada en disco, borrado al apagar, rango de Tailscale, candado de contenido (CSP).
+- `tests/e2e/resi-celular.e2e.js`: celular → puente → Resi real → Lofty falso (manda al número elegido, cierra en Resi 2).
