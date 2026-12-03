@@ -51,3 +51,9 @@ Para que funcione, la Mac debe estar prendida con el Centro de Mando abierto (Re
 - Al actualizar, los casos que Resi 2 tenía de Compri pasan solos a Resi (una sola vez; no se borra nada en Lofty)
   y Resi 2 empieza limpio con la cuenta de Texi 2. Las bajas de cada Resi solo valen para su cuenta.
 - En el celular salen como **Resi · Texi y Compri** y **Resi 2 · Texi 2**.
+
+## Con qué nombre se presenta cada Resi (v1.111.0)
+
+- La cuenta de Texi y Compri es la de **Daniel** → **Resi se presenta como Daniel**.
+- La cuenta de Texi 2 es la de **Mark** → **Resi 2 se presenta como Mark**.
+- Se puede cambiar en Ajustes de cada Resi → "Nombre con el que me presento".

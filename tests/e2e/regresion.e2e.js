@@ -385,6 +385,8 @@ test("Resi y Resi 2 (v1.110.0): Resi atiende Texi y Compri (Buyers con sus pregu
     assert.equal(st.rsCasos["301"].tipo, "buyer");
     assert.deepEqual(st.rcCasos, {}); assert.deepEqual(st.rcNoEscribir, {}); assert.ok(st.rsNoEscribir["303"], "las bajas se quedan con su cuenta");
     assert.equal(st.resiCuentasV110.pasados, 2);
+    // v1.111.0: Resi (cuenta de Daniel) se presenta como Daniel
+    assert.equal((await amb.leer("rsConfig")).rsConfig.nombre, "Daniel"); assert.equal(await rs.inputValue("#nombre"), "Daniel");
     await rs.click("#run");
     await rs.waitForFunction(() => !document.getElementById("run").disabled, null, { timeout: 30000 });
     await rs.waitForTimeout(800);
@@ -401,6 +403,7 @@ test("Resi y Resi 2 (v1.110.0): Resi atiende Texi y Compri (Buyers con sus pregu
     assert.ok(amb.lofty.estado.llamadas.length, "Resi 2 sí revisó");
     assert.ok(amb.lofty.estado.llamadas.every((l) => l.llave === "llave-texi2"), "Resi 2 solo usa la cuenta de Texi 2");
     assert.match(await rc.textContent("body"), /Respuestas de Texi 2|Texi 2/);
+    assert.equal(await rc.inputValue("#nombre"), "Mark", "Resi 2 (cuenta de Mark) se presenta como Mark");
     assert.deepEqual(amb.errores, []);
   } finally { await amb.cerrar(); }
 });
