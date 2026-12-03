@@ -722,10 +722,11 @@ document.getElementById("usarTexi").onclick = async () => {
   function pintar() {
     const on = !!(info && info.activo);
     $("ctlBtn").textContent = on ? "Apagar" : "Prender"; $("ctlDatos").hidden = !on;
-    $("ctlTxt").textContent = on ? "Prendido. Tu celular debe estar en la misma WiFi que esta Mac." : "Apagado. Al prenderlo, tu celular (en la misma WiFi) puede Iniciar, Parar, marcar “Contestó” y Saltar lead.";
+    $("ctlTxt").textContent = on ? "Prendido. En tu WiFi usa la primera dirección; fuera de casa, la de Tailscale (si la tienes instalada en la Mac y en el celular)." : "Apagado. Al prenderlo, desde tu celular puedes manejar a Marki (Iniciar, Parar, Contestó, Saltar) y contestarles a los clientes de Resi y Resi 2. En tu WiFi, o donde sea con Tailscale.";
     if (!on) return;
-    const d = info.direcciones || [];
-    $("ctlUrl").textContent = d[d.length - 1] || "(no encontré la dirección de esta Mac en la red)"; $("ctlUrl2").textContent = d.length > 1 ? `o ${d[0]}` : "";
+    const d = info.direcciones || [], ts = d.find((u) => /\/\/100\./.test(u)), red = d.filter((u) => u !== ts);
+    $("ctlUrl").textContent = red[red.length - 1] || "(no encontré la dirección de esta Mac en la red)"; $("ctlUrl2").textContent = red.length > 1 ? `o ${red[0]}` : "";
+    $("ctlTs").textContent = ts ? `Fuera de casa (Tailscale): ${ts}` : "Fuera de casa: instala Tailscale en esta Mac y en tu celular (misma cuenta) y aquí aparece su dirección.";
     $("ctlCodigo").textContent = info.codigo ? info.codigo.replace(/(\d{3})(\d{3})/, "$1 $2") : "—";
     $("ctlSeg").textContent = info.codigo ? `(vale ${Math.ceil(info.codigo_seg / 60)} min y sirve una vez)` : "(ya se usó o venció: pide otro si vas a conectar otro celular)";
   }
