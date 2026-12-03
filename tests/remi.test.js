@@ -49,7 +49,7 @@ test("Remi está en el registro (GROW, no manda nada), en el Mando y Capi lo pue
   assert.equal(REG.accion("rm", "revisar").aprobacion, false);
   const raiz = path.join(__dirname, ".."), leer = (f) => fs.readFileSync(path.join(raiz, f), "utf8");
   const mando = leer("mando.html");
-  assert.match(mando, /data-m="rm" id="e-rm"/); assert.match(mando, /<iframe id="f-rm" src="rm\.html">/); assert.match(mando, /<button data-m="rm">Remi<\/button>/);
+  assert.match(mando, /data-m="rm" id="e-rm"/); assert.match(mando, /<iframe id="f-rm" (data-)?src="rm\.html">/); assert.match(mando, /<button data-m="rm">Remi<\/button>/);
   assert.match(leer("mando.js"), /const MODS = \[[^\]]*"rm"/);
   const js = leer("rm.js");
   assert.ok(!/message\/(email|sms)\/send/.test(js), "Remi no manda correos ni SMS");

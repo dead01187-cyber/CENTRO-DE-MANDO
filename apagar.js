@@ -12,6 +12,7 @@
     document.querySelectorAll("iframe[id^='f-']").forEach((f) => {
       const m = f.id.slice(2);
       if (NO_SE_APAGA.includes(m)) return;
+      if (!f.getAttribute("src") && !actuales[m]) return; // dormido en el Mando (v1.107.0): despierta cuando haga falta
       if (!f.dataset.src) f.dataset.src = f.getAttribute("src");
       const quiero = actuales[m] ? "apagado.html?m=" + m : f.dataset.src;
       if (f.getAttribute("src") !== quiero) f.setAttribute("src", quiero);

@@ -35,10 +35,39 @@ const frame = (m) => $("f-" + m);
 const docDe = (m) => { try { return frame(m).contentDocument; } catch (e) { return null; } };
 const svWin = () => { try { return frame("sv").contentWindow; } catch (e) { return null; } };
 
+// ---------- Robots dormidos (v1.107.0): menos RAM ----------
+// Los robots que casi siempre están quietos no se cargan al abrir el Mando; despiertan al abrirlos, con una tarea
+// del bus o cuando les llega trabajo por storage (reglas en dormidos.js). Una vez despiertos se quedan así.
+const cargando = {};
+function despertar(m) {
+  const f = frame(m); if (!f) return Promise.resolve(false);
+  if (!f.dataset.src || f.getAttribute("src")) return cargando[m] || Promise.resolve(true);
+  if (cargando[m]) return cargando[m];
+  cargando[m] = new Promise((ok) => {
+    f.addEventListener("load", () => setTimeout(() => ok(true), 400), { once: true }); // un respiro para que la página arranque
+    f.src = f.dataset.src;
+    const e = $("e-" + m); if (e) e.classList.remove("dormido");
+  });
+  return cargando[m];
+}
+const despertarVarios = (lista) => Promise.all([...new Set(lista)].flatMap((m) => (window.DORMIDOS ? DORMIDOS.grupoDe(m) : [m])).map(despertar));
+window.despertarRobot = (m) => despertarVarios([m]); // Capi lo usa antes de leer o picar una página
+for (const f of document.querySelectorAll(".marcos iframe[data-src]")) { const e = $(f.id.replace(/^f-/, "e-")); if (e) e.classList.add("dormido"); }
+if (window.DORMIDOS) {
+  chrome.storage.local.get(DORMIDOS.LLAVES_INICIO).then((st) => despertarVarios(DORMIDOS.alIniciar(st)));
+  chrome.storage.onChanged.addListener((ch, area) => {
+    if (area !== "local") return;
+    const quien = DORMIDOS.porLlaves(Object.keys(ch));
+    if (ch.tareas) quien.push(...DORMIDOS.porTareas(ch.tareas.newValue));
+    if (quien.length) despertarVarios(quien);
+  });
+}
+
 // ---------- Cajón (pestañas reales) ----------
 let enCajon = null;
 function mostrar(m) {
   if (!MODS.includes(m)) return;
+  despertarVarios([m]);
   if (enCajon !== m || !document.body.classList.contains("con-cajon")) window.Sonidos && Sonidos.tocar("abrir"); // sonido suave al abrir un agente
   enCajon = m;
   document.body.classList.add("con-cajon");
@@ -191,10 +220,13 @@ function ponerTema() {
 // ---------- Cámara (estilo n8n): zoom con botones o Ctrl/⌘ + rueda; arrastrar con clic izquierdo para mover ----------
 let cam = { s: 1, x: 0, y: 0 }, camGuardar = null;
 const arbolEl = () => document.querySelector(".arbol");
+let camQuieta = 0;
 function aplicarCam() {
   const a = arbolEl(); if (!a) return;
   a.style.transformOrigin = "0 0";
-  a.style.transform = N8N() ? `translate(${cam.x}px, ${cam.y}px) scale(${cam.s})` : "";
+  // v1.107.0: en píxeles enteros, para que el texto de las tarjetas no se vea borroso
+  a.style.transform = N8N() ? `translate(${Math.round(cam.x)}px, ${Math.round(cam.y)}px) scale(${cam.s})` : "";
+  document.body.classList.add("moviendo"); clearTimeout(camQuieta); camQuieta = setTimeout(() => document.body.classList.remove("moviendo"), 220); // sin desenfoque mientras se mueve
   const z = document.getElementById("camZoom"); if (z) z.textContent = Math.round(cam.s * 100) + "%";
   seguirCam();
   clearTimeout(camGuardar); camGuardar = setTimeout(() => chrome.storage.local.set({ mandoCam: { ...cam, v: 2 } }), 400);
@@ -541,7 +573,11 @@ function leerEstados() {
       continue;
     }
     const d = docDe(m), rb = d && d.querySelector(".rb");
-    if (!rb) continue;
+    if (!rb) { // dormido: sin página cargada todavía
+      const e = $("e-" + m);
+      if (e && estado[m] !== "dormido" && e.classList.contains("dormido")) { estado[m] = "dormido"; for (const c of Object.keys(CHIP)) e.classList.remove(c); e.querySelector(".chip").textContent = "Dormido"; }
+      continue;
+    }
     const st = (rb.className.split(" ").find((c) => CHIP[c])) || "idle";
     const msg = ((rb.querySelector(".txt") || {}).textContent || "").trim();
     const e = $("e-" + m);

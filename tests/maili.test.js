@@ -76,7 +76,7 @@ test("Maili está en el registro (GROW, manda correo = etapa 4), en el Mando y C
   const raiz = path.join(__dirname, ".."), leer = (f) => fs.readFileSync(path.join(raiz, f), "utf8");
   assert.match(leer("tablero-core.js"), /envia_correo: 4/);
   const mando = leer("mando.html");
-  assert.match(mando, /data-m="ml" id="e-ml"/); assert.match(mando, /<iframe id="f-ml" src="ml\.html">/); assert.match(mando, /<button data-m="ml">Maili<\/button>/);
+  assert.match(mando, /data-m="ml" id="e-ml"/); assert.match(mando, /<iframe id="f-ml" (data-)?src="ml\.html">/); assert.match(mando, /<button data-m="ml">Maili<\/button>/);
   assert.match(leer("mando.js"), /const MODS = \[[^\]]*"ml"/);
   assert.match(leer("sv.js"), /ml: \{ buscar: "Maili:[^"]*NO manda nada/);
   const js = leer("ml.js");

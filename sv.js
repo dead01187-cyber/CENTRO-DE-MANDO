@@ -16,6 +16,7 @@ const el = (m, id) => { const d = docDe(m); return d && d.getElementById ? d.get
 const txt = (m, id) => ((el(m, id) || {}).innerText || "").trim();
 const val = (m, id) => { const e = el(m, id); return e ? (e.type === "checkbox" ? e.checked : e.value) : null; };
 const ocupado = (m, id) => !!(el(m, id) || {}).disabled;
+const despierto = async (m) => { try { if (parent !== window && parent.despertarRobot) await parent.despertarRobot(m); } catch (e) {} }; // v1.107.0: robots dormidos del Mando
 const robotDe = (m) => { const f = frameDe(m); return f && f.contentWindow && f.contentWindow.robot; };
 
 // Botones y campos que se pueden usar (nada que borre datos; subir a Lofty va por subir_leads)
@@ -624,11 +625,12 @@ async function ejecutar(nombre, a, deRobot = false) {
     case "delegar": return deRobot ? "No puedes delegar." : await delegar(a.robot, a.tarea || "");
     case "supervisor": return deRobot ? "Solo Capi encarga a los supervisores." : await supervisar(a.supervisor, a.tarea || "");
     case "ver_uso": return await PRESUPUESTO.resumen();
-    case "leer_modulo": { const d = docDe(a.modulo); return d ? d.body.innerText.slice(0, 4000) : "No encuentro esa pestaña."; }
+    case "leer_modulo": { await despierto(a.modulo); const d = docDe(a.modulo); return d ? d.body.innerText.slice(0, 4000) : "No encuentro esa pestaña."; }
     case "clic": {
       if ((await apagados())[a.modulo]) return `${ROBOT_DE[a.modulo] || a.modulo} está apagado con su interruptor. Pídele al jefe que lo prenda (o usa interruptor si él te lo pide).`;
       if (!BOTONES[a.modulo] || !BOTONES[a.modulo][a.boton]) return `Ese botón no está permitido. Usa uno de: ${Object.keys(BOTONES[a.modulo] || {}).join(", ")}`;
       { const acc = window.Tareas && accionDeBoton(a.modulo, a.boton); if (acc) return await pedirTarea(a.modulo, acc.id, a.motivo || "", deRobot); } // Fase 2: por el bus, sin tocar la página
+      await despierto(a.modulo);
       const b = el(a.modulo, a.boton);
       if (!b) return "No encontré el botón.";
       if (b.disabled) return "El botón está desactivado ahora (probablemente ya hay algo corriendo).";
@@ -639,6 +641,7 @@ async function ejecutar(nombre, a, deRobot = false) {
     case "poner_valor": {
       if ((await apagados())[a.modulo]) return `${ROBOT_DE[a.modulo] || a.modulo} está apagado con su interruptor.`;
       if (!CAMPOS[a.modulo] || !CAMPOS[a.modulo][a.campo]) return `Ese campo no está permitido. Usa uno de: ${Object.keys(CAMPOS[a.modulo] || {}).join(", ")}`;
+      await despierto(a.modulo);
       const e = el(a.modulo, a.campo);
       if (!e) return "No encontré el campo.";
       poner(a.modulo, a.campo, a.valor);
