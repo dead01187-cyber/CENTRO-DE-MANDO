@@ -96,7 +96,7 @@ class ControlTest(Base):
         for ruta in ["/salud", "/llaves", "/tarea", "/cerebro/contactos", "/rayo/estado", "/control", "/../token"]:
             self.assertEqual(self.cel("GET", ruta, clave=clave)[0], 404, ruta)
         self.assertEqual(self.cel("PUT", "/orden", {"orden": "iniciar"}, clave=clave)[0], 405)
-        self.assertIn("<title>Marki</title>", self.cel("GET", "/")[1])
+        self.assertIn("<title>Centro de Mando</title>", self.cel("GET", "/")[1])
         self.assertNotIn(clave, self.cel("GET", "/")[1], "la página no trae la llave")
 
     def test_latido_marki_recibe_las_ordenes_una_vez_y_el_celular_ve_solo_nombre_y_avance(self):
@@ -120,8 +120,68 @@ class ControlTest(Base):
         self.assertEqual(self.cel("GET", "/estado", clave=clave)[0], 401)
 
     def test_solo_la_red_local(self):
-        for ip, ok in [("192.168.1.20", True), ("10.0.0.5", True), ("172.16.3.3", True), ("127.0.0.1", True), ("8.8.8.8", False), ("201.141.10.9", False), ("no-es-ip", False)]:
+        for ip, ok in [("192.168.1.20", True), ("10.0.0.5", True), ("172.16.3.3", True), ("127.0.0.1", True), ("8.8.8.8", False), ("201.141.10.9", False), ("no-es-ip", False),
+                       ("100.101.7.9", True), ("100.127.255.1", True), ("100.63.0.1", False), ("100.128.0.1", False), ("fd7a:115c:a1e0::5", True), ("::ffff:100.100.4.4", True)]:  # Tailscale sí
             self.assertEqual(C.ip_local(ip), ok, ip)
+
+    # ---------- Resi y Resi 2 en el celular (v1.109.0) ----------
+    def caso(self, lead="123", **x):
+        c = {"id": lead, "nombre": "Ana Pérez", "cat": "interesado", "catTxt": "Interesado", "t": 1700000000000, "resumen": "Quiere vender en 6 meses",
+             "borrador": "Hi Ana!", "etapa": "Warm", "tels": ["9495550123", "7145550456"], "conv": [{"dir": "in", "texto": "Yes, how much?", "t": 1}],
+             "domicilio": "3790 Fairmeade Rd", "apiKey": "lofty.secreta"}
+        c.update(x)
+        return c
+
+    def test_resi_el_celular_ve_los_casos_sin_numero_completo_ni_domicilio(self):
+        clave = self.emparejado()
+        c, _, j = self.pedir("POST", "/control/resi", {"cuenta": "rs", "casos": [self.caso(), self.caso("x1"), "basura", self.caso("456", nombre="B" * 500)]})
+        self.assertEqual((c, j["activo"], j["ordenes"]), (200, True, []))
+        v = self.cel("GET", "/resi", clave=clave)[1]
+        rs = v["cuentas"]["rs"]
+        self.assertTrue(rs["conectado"]); self.assertFalse(v["cuentas"]["rc"]["conectado"])
+        self.assertEqual([x["id"] for x in rs["casos"]], ["123", "456"], "ids raros fuera")
+        self.assertEqual(rs["casos"][0]["tels"], ["•••0123", "•••0456"])
+        self.assertEqual(len(rs["casos"][1]["nombre"]), 60)
+        todo = json.dumps(v, ensure_ascii=False)
+        for secreto in ["9495550123", "7145550456", "Fairmeade", "lofty.secreta"]:
+            self.assertNotIn(secreto, todo)
+        self.assertEqual(self.cel("GET", "/resi", clave="otra")[0], 401)
+
+    def test_resi_ordenes_validadas_entregadas_una_vez_y_con_resultado(self):
+        clave = self.emparejado()
+        self.pedir("POST", "/control/resi", {"cuenta": "rc", "casos": [self.caso("77")]})
+        ok = lambda o: self.cel("POST", "/resi/orden", o, clave=clave)
+        self.assertEqual(ok({"cuenta": "rc", "tipo": "mandar", "caso": "77", "texto": "Hi! It's Mark", "tel": 1})[0], 200)
+        self.assertEqual(ok({"cuenta": "rc", "tipo": "cerrar", "caso": "77"})[0], 200)
+        for malo in [{"cuenta": "rc", "tipo": "borrar", "caso": "77"}, {"cuenta": "tx", "tipo": "cerrar", "caso": "77"},
+                     {"cuenta": "rc", "tipo": "cerrar", "caso": "999"},  # no está por atender
+                     {"cuenta": "rc", "tipo": "mandar", "caso": "77", "texto": ""}, {"cuenta": "rc", "tipo": "mandar", "caso": "77", "texto": "x" * 481},
+                     {"cuenta": "rc", "tipo": "mandar", "caso": "77", "texto": "hola", "tel": 9}, {"cuenta": "rc", "tipo": "cerrar", "caso": "77; rm -rf /"}]:
+            self.assertEqual(ok(malo)[0], 400, malo)
+        self.assertEqual(ok({"cuenta": "rc", "tipo": "mandar", "caso": "77", "texto": "x" * 4000})[0], 413)
+        j = self.pedir("POST", "/control/resi", {"cuenta": "rc", "casos": [self.caso("77")]})[2]
+        self.assertEqual([(o["tipo"], o.get("tel")) for o in j["ordenes"]], [("mandar", 1), ("cerrar", None)])
+        self.assertEqual(self.pedir("POST", "/control/resi", {"cuenta": "rs", "casos": []})[2]["ordenes"], [], "las de Resi 2 no le tocan a Resi")
+        self.assertEqual(self.pedir("POST", "/control/resi", {"cuenta": "rc", "casos": [], "resultados": [{"id": j["ordenes"][0]["id"], "ok": True, "msg": "Listo"}]})[2]["ordenes"], [], "se entregan una vez")
+        res = self.cel("GET", "/resi", clave=clave)[1]["resultados"]
+        self.assertEqual((res[0]["id"], res[0]["ok"], res[0]["msg"]), (j["ordenes"][0]["id"], True, "Listo"))
+
+    def test_resi_apagado_no_guarda_nada_y_al_apagar_se_borra(self):
+        self.assertEqual(self.pedir("POST", "/control/resi", {"cuenta": "rs", "casos": [self.caso()]})[2], {"activo": False, "ordenes": []})
+        self.assertEqual(self.ctl.resi["rs"]["casos"], [])
+        self.emparejado()
+        self.pedir("POST", "/control/resi", {"cuenta": "rs", "casos": [self.caso()]})
+        self.assertEqual(len(self.ctl.resi["rs"]["casos"]), 1)
+        self.pedir("POST", "/control/apagar", {})
+        self.assertEqual(self.ctl.resi["rs"]["casos"], [], "al apagar el control, los datos de los clientes se borran de la memoria")
+        self.assertFalse((self.home / "control.json").read_text().count("Ana"), "nunca se escriben en disco")
+        self.assertEqual(self.pedir("POST", "/control/resi", {"cuenta": "nada", "casos": []})[2], {"error": "cuenta desconocida"})
+
+    def test_la_pagina_lleva_candado_de_contenido(self):
+        self.ctl.prender(0)
+        c = http.client.HTTPConnection("127.0.0.1", self.ctl.puerto(), timeout=10)
+        c.request("GET", "/"); r = c.getresponse(); r.read(); c.close()
+        self.assertIn("default-src 'none'", r.getheader("Content-Security-Policy"))
 
 
 if __name__ == "__main__":
