@@ -143,7 +143,7 @@
       ...(alResumen.fecha === new Date().toLocaleDateString("en-CA") ? { alHechos: alResumen.done || 0, alSms: alResumen.sms || 0, alLlamadas: alResumen.calls || 0 } : {}), // Marki (Agente Lofty)
       liMovidos: liResumen.fecha === new Date().toLocaleDateString("en-CA") ? liResumen.movidosHoy || 0 : 0, liRevisar: liResumen.revisar || 0, // Limpi
       rsAbiertos: rsResumen.abiertos || 0, rsInteresados: rsResumen.interesados || 0, // Resi
-      rcAbiertos: rcResumen.abiertos || 0, rcInteresados: rcResumen.interesados || 0, // Resi 2 (Compri)
+      rcAbiertos: rcResumen.abiertos || 0, rcInteresados: rcResumen.interesados || 0, // Resi 2 (Texi 2)
       ...(await chrome.storage.local.get("prCasos").then(({ prCasos = {} }) => { const v = Object.values(prCasos).filter((x) => x.activo !== false); return { prHecm: v.filter((x) => x.hecm).length, prHer: v.filter((x) => x.hecm && x.fallecido).length, prPasados: v.filter((x) => x.pasadoAHeri).length }; })), // Prope
       hrHecm: Object.keys(hrCasos).length, hrRev: hrPasos.revisados || 0, hrBrazo: Object.values(hrCasos).filter((x) => x.estado === "brazo").length, // Heri
       // Línea HECM: Chequi 3 → Veri 3 → Owny 3 (o Wibi 3)

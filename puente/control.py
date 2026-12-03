@@ -426,7 +426,7 @@ function pintaResi(j){const cs=j.cuentas||{},rs=cs.rs||{},rc=cs.rc||{};const n=(
  $("sub").textContent=vivo?(n?n+" por atender":"Nadie esperando respuesta"):"Resi no contesta: abre el Centro de Mando en tu Mac";
  const h=JSON.stringify([rs.conectado,rc.conectado,rs.casos,rc.casos]);const enfocado=document.activeElement&&document.activeElement.tagName==="TEXTAREA";
  if(h===huella||enfocado)return;huella=h;const L=$("resiLista");L.textContent="";
- for(const [k,nombre,d] of [["rs","Resi · Sellers",rs],["rc","Resi 2 · Buyers",rc]]){L.append(el("div","cta",nombre+(d.conectado?"":" · sin conexión")));
+ for(const [k,nombre,d] of [["rs","Resi · Texi y Compri",rs],["rc","Resi 2 · Texi 2",rc]]){L.append(el("div","cta",nombre+(d.conectado?"":" · sin conexión")));
   if(!(d.casos||[]).length){L.append(el("div","vacio",d.conectado?"Nadie esperando respuesta.":"Abre el Centro de Mando en tu Mac."));continue}
   for(const c of d.casos)L.append(caso(k,c))}}
 async function tic(){if(!clave)return;try{if(tab==="marki")pinta(await pedir("/estado"));pintaResi(await pedir("/resi"))}catch(e){$("punto").className="punto off";$("sub").textContent=e.message}}

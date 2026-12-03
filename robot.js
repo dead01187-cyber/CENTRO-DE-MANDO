@@ -73,7 +73,7 @@
   ROBOTS.rs = { nombre: "Resi", rol: "Lee las respuestas a los SMS y da seguimiento", color: "#0d9488", claro: "#99f6e4", oscuro: "#134e4a",
     mapa: ["...A....A.....", "...X....X.....", "..XXXXXXXXXX..", "..XLLLLLLLLX..", "..XLWDLLWDLX..", "..XLDDLLDDLX..",
            "..XLLLLLLLLX..", "..XLDLLLLDLX..", "..XLLDDDDLLX..", "..XXXXXXXXXX..", ".RRRRR..XX....", ".RLLLR.XXXX...", "..R.......XX.."] };
-  ROBOTS.rc = { ...ROBOTS.rs, nombre: "Resi 2", rol: "Lee las respuestas a los SMS de Compri (Buyer)", color: "#0284c7", claro: "#bae6fd", oscuro: "#0c4a6e" };
+  ROBOTS.rc = { ...ROBOTS.rs, nombre: "Resi 2", rol: "Lee las respuestas a los SMS de Texi 2 (su cuenta)", color: "#0284c7", claro: "#bae6fd", oscuro: "#0c4a6e" };
   ROBOTS.al = { nombre: "Marki", rol: "Agente Lofty: marca a los leads, manda SMS y mueve el pipeline", color: "#2563eb", claro: "#bfdbfe", oscuro: "#1e3a8a",
     mapa: ["......A.......", "......X.......", "..XXXXXXXXXX..", "..XLLLLLLLLX..", "..XLWDLLWDLX..", "..XLDDLLDDLX..",
            "..XLLLLLLLLX..", "..XLLDDDDLLX..", "..XXXXXXXXXX..", "...XX..XX.DD..", "..XXXX.XXDDDD.", "...XX..XX.DD..", "..XX....XX...."] };
