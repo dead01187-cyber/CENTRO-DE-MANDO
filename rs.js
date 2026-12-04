@@ -351,8 +351,9 @@ async function revisar(aMano) {
     for (const [k, c] of Object.entries(casos)) if (!["descartado"].includes(c.estado) && ahora - (c.t || 0) < 30 * D && !ids.includes(k)) ids.push(k);
     // De quién es cada lead (Texi → Seller, Compri → Buyer): así califica con las preguntas correctas
     const tipos = {}; for (const id of ids) tipos[id] = (await duenoDe(id)) === "cb" ? "buyer" : "seller";
-    // Fase Anna 1: los leads que trabaja Anna (en su pool y sin silenciar) los atiende ella, no Resi
-    if (window.Cerebro) {
+    // Fase Anna 1: los leads que trabaja Anna (en su pool y sin silenciar) los atiende ella, no Resi.
+    // v1.113.0: Anna es de la cuenta principal; Resi 2 (cuenta de Mark) no la consulta, igual que Texi 2 (así no usa la llave de Daniel)
+    if (window.Cerebro && YO !== "rc") {
       let pool = null; try { pool = new Set((await Cerebro.poolAnna()).map((x) => x.leadId)); } catch (e) { pool = null; }
       if (pool) { const libres = []; for (const id of ids) { if (pool.has(String(id)) && !(await Cerebro.muteado(String(id)).catch(() => false))) continue; libres.push(id); } ids = libres; }
     }
@@ -592,7 +593,7 @@ $("atenderTodos").onclick = atenderTodos;
 // Fase Anna 1: el Cerebro antes de mandar (24 h entre todos, una persona le escribió, está con Anna). Falla cerrada.
 async function cerebroDeja(id, esRespuesta) {
   if (!window.Cerebro) return true;
-  const cb = await Cerebro.puedo({ leadId: id, canal: "sms", robot: NOMBRE, llave: CTA.llave, esRespuesta });
+  const cb = await Cerebro.puedo({ leadId: id, canal: "sms", robot: NOMBRE, llave: CTA.llave, esRespuesta, respetaAnna: YO !== "rc" }); // Anna es de la cuenta principal: no aplica a Resi 2 (cuenta de Mark)
   if (!cb.ok) { await SMS.anotar({ fuente: NOMBRE, leadId: id, estado: "bloqueado", motivo: "Cerebro: " + cb.motivo }); decir(`No mandé el SMS. Cerebro: ${cb.motivo}.`, cb.codigo === "error" ? "error" : undefined); }
   return cb.ok;
 }
