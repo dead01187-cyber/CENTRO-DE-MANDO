@@ -57,3 +57,13 @@ Para que funcione, la Mac debe estar prendida con el Centro de Mando abierto (Re
 - La cuenta de Texi y Compri es la de **Daniel** → **Resi se presenta como Daniel**.
 - La cuenta de Texi 2 es la de **Mark** → **Resi 2 se presenta como Mark**.
 - Se puede cambiar en Ajustes de cada Resi → "Nombre con el que me presento".
+
+## Mover la etapa (pipeline) desde el celular (v1.112.0)
+
+- Cada caso en el celular muestra **"Etapa en Lofty: …"**.
+- Si Resi sugiere otra etapa, sale un botón naranja **"Mover a “Hot” (sugerida)"**.
+- También hay una lista **"Mover etapa en Lofty…"** con las etapas que la Mac conoce (Hot, Warm, la de baja y las que ya vio),
+  más **"Otra etapa…"** para escribir el nombre exacto.
+- Siempre pide confirmación. La orden va a la Mac: la cuenta correcta (Daniel o Mark) cambia la etapa en Lofty,
+  la vuelve a leer para comprobar, y deja una nota en inglés ("stage moved from … to … from the phone").
+- El puente solo acepta nombres de etapa cortos y sin símbolos raros; no ejecuta nada más.
