@@ -41,6 +41,7 @@ let cfg = { ...DEFAULTS };
 let running = false;
 let stopRequested = false;
 let answeredFlag = false;
+let etapaForzada = ""; // v1.117.0: "Mover a No Active Plans" desde el celular
 let skipFlag = false;
 let lofftyTabId = null;
 let stats = { done: 0, sms: 0, calls: 0, answered: 0, errors: 0 };
@@ -171,10 +172,10 @@ function pintarTels(lead) {
     box.appendChild(t);
   }
 }
-async function borrarTel(p) {
+async function borrarTel(p, remoto = false) {
   const lead = actual; if (!lead || !lead.leadId) return;
   const name = `${lead.firstName || ""} ${lead.lastName || ""}`.trim();
-  if (!confirm(`¿Borrar el número ${fmt(p)} de ${name} en Lofty?\n\nYa no se le va a marcar ni mandar SMS a ese número.`)) return;
+  if (!remoto && !confirm(`¿Borrar el número ${fmt(p)} de ${name} en Lofty?\n\nYa no se le va a marcar ni mandar SMS a ese número.`)) return;
   try {
     const fresh = await api(`/v1.0/leads/${lead.leadId}`);
     const l = (fresh && (fresh.lead || fresh)) || {};
@@ -187,7 +188,7 @@ async function borrarTel(p) {
     borrados.add(d10(p));
     log(`  Borré ${fmt(p)} de ${name} (número malo).`);
     pintarTels(lead);
-  } catch (e) { stats.errors++; setCounts(); log(`  No pude borrar ${fmt(p)}: ${e.message}`); alert("No pude borrar el número: " + e.message); }
+  } catch (e) { stats.errors++; setCounts(); log(`  No pude borrar ${fmt(p)}: ${e.message}`); if (!remoto) alert("No pude borrar el número: " + e.message); }
 }
 function setRunningUI(on) {
   mascotSay(on ? "Trabajando en tus leads…" : "¡Listo para trabajar!", on);
@@ -498,6 +499,7 @@ async function processLead(lead) {
   const nonCa = allPhones.filter((p) => !isCA(p));
   const phones = cfg.caOnly ? caPhones : allPhones;
   answeredFlag = false;
+  etapaForzada = "";
   skipFlag = false;
   borrados.clear();
   setCurrent({ ...lead, phones });
@@ -543,9 +545,10 @@ async function processLead(lead) {
   if (skipFlag) { log("  ↷ Saltado sin cambios."); return "skipped"; }
 
   if (answeredFlag) {
-    await updateLead(lead, cfg.answeredStage);
+    const etapa = etapaForzada || cfg.answeredStage;
+    await updateLead(lead, etapa);
     stats.answered++; stats.done++;
-    log(`  ✓ Contestó → ${cfg.answeredStage}${cfg.removeTag ? `, sin "${cfg.removeTag}"` : ""}`);
+    log(`  ✓ ${etapaForzada ? "Desde el celular" : "Contestó"} → ${etapa}${cfg.removeTag ? `, sin "${cfg.removeTag}"` : ""}`);
     setCounts();
     return;
   }
@@ -712,12 +715,16 @@ document.getElementById("usarTexi").onclick = async () => {
 
 // ---------- Control desde el celular (puente/control.py) ----------
 // El puente abre, solo si el jefe lo prende aquí, una página en la WiFi con 4 botones. Marki le manda cada 2 s su estado
-// (nombre del lead y avance; nunca teléfono ni domicilio) y recoge las órdenes: iniciar, parar, contesto, saltar.
+// (nombre del lead, avance y los últimos 4 dígitos de sus números; nunca el número completo ni el domicilio) y recoge
+// las órdenes: iniciar, parar, noactive (mover a No Active Plans), saltar y quitar (un número malo del lead en turno).
 // Las órdenes hacen exactamente lo mismo que los botones de esta pantalla.
 (() => {
   if (!$("ctlBtn") || !window.PuenteCliente) return;
   let prendido = false, info = null, reloj = 0;
-  const estado = () => ({ corriendo: running, nombre: leadActual, estado: $("status").textContent.trim().slice(0, 140), filtro: [cfg.filterStage, cfg.filterTag].filter(Boolean).join(" · ").slice(0, 60),
+  const enTurno = () => (running && actual && actual.leadId ? actual : null);
+  const estado = () => ({ corriendo: running, nombre: leadActual,
+    lead: enTurno() ? String(enTurno().leadId) : "",
+    tels: enTurno() ? [...new Set((enTurno().phones || []).map(d10).filter((t) => t.length === 10 && !borrados.has(t)).map((t) => t.slice(-4)))].slice(0, 8) : [], estado: $("status").textContent.trim().slice(0, 140), filtro: [cfg.filterStage, cfg.filterTag].filter(Boolean).join(" · ").slice(0, 60),
     hechos: stats.done, sms: stats.sms, llamadas: stats.calls, contestaron: stats.answered, errores: stats.errors, doSms: !!cfg.doSms,
     // v1.113.0: qué leads trabaja y qué hace con ellos (para verlo y cambiarlo desde el celular)
     ajustes: { etapa: cfg.filterStage || "", tag: cfg.filterTag || "", tipo: cfg.filterTipo || "", hace: cfg.doCalls && cfg.doSms ? "ambos" : cfg.doCalls ? "llamar" : "sms" },
@@ -725,13 +732,13 @@ document.getElementById("usarTexi").onclick = async () => {
   const HACER = {
     iniciar: () => { if (!running) { log("📱 Orden del celular: iniciar."); run({ remoto: true }); } },
     parar: () => { if (running) { log("📱 Orden del celular: parar."); $("stop").click(); } },
-    contesto: () => { if (running) { log("📱 Orden del celular: contestó."); $("answered").click(); } },
+    noactive: () => { if (running) { log("📱 Orden del celular: mover a No Active Plans (se termina al colgar)."); etapaForzada = "No Active Plans"; answeredFlag = true; } },
     saltar: () => { if (running) { log("📱 Orden del celular: saltar lead."); $("skip").click(); } },
   };
   function pintar() {
     const on = !!(info && info.activo);
     $("ctlBtn").textContent = on ? "Apagar" : "Prender"; $("ctlDatos").hidden = !on;
-    $("ctlTxt").textContent = on ? "Prendido. En tu WiFi usa la primera dirección; fuera de casa, la de Tailscale (si la tienes instalada en la Mac y en el celular)." : "Apagado. Al prenderlo, desde tu celular puedes manejar a Marki (Iniciar, Parar, Contestó, Saltar) y contestarles a los clientes de Resi y Resi 2. En tu WiFi, o donde sea con Tailscale.";
+    $("ctlTxt").textContent = on ? "Prendido. En tu WiFi usa la primera dirección; fuera de casa, la de Tailscale (si la tienes instalada en la Mac y en el celular)." : "Apagado. Al prenderlo, desde tu celular puedes manejar a Marki (Iniciar, Parar, Mover a No Active Plans, Saltar y quitar números malos) y contestarles a los clientes de Resi y Resi 2. En tu WiFi, o donde sea con Tailscale.";
     if (!on) return;
     const d = info.direcciones || [], ts = d.find((u) => /\/\/100\./.test(u)), red = d.filter((u) => u !== ts);
     $("ctlUrl").textContent = red[red.length - 1] || "(no encontré la dirección de esta Mac en la red)"; $("ctlUrl2").textContent = red.length > 1 ? `o ${red[0]}` : "";
@@ -745,7 +752,16 @@ document.getElementById("usarTexi").onclick = async () => {
     const j = await PuenteCliente.pedir("/control/latido", { method: "POST", body: { estado: estado() } });
     if (!j) return;
     if (j.activo === false) { prendido = false; info = { ...(info || {}), activo: false }; pintar(); latir(); return; }
-    for (const o of j.ordenes || []) if (HACER[o]) HACER[o]();
+    for (const o of j.ordenes || []) {
+      if (HACER[o]) { HACER[o](); continue; }
+      const q = /^quitar:(\d+):(\d{4})$/.exec(o); // v1.117.0: quitar un número malo del lead en turno
+      const l = enTurno();
+      if (!q || !l || String(l.leadId) !== q[1]) { if (q) log("📱 No quité el número: el lead ya cambió."); continue; }
+      const ps = (l.phones || []).filter((p) => d10(p).length === 10 && !borrados.has(d10(p)) && d10(p).slice(-4) === q[2]);
+      if (ps.length !== 1) { log(`📱 No quité el número •••-${q[2]}: ${ps.length ? "hay más de uno que termina igual; quítalo en la Mac" : "ya no está"}.`); continue; }
+      log(`📱 Orden del celular: quitar el número •••-${q[2]}.`);
+      await borrarTel(ps[0], true);
+    }
     if (j.ajustes) await ajustarDesdeCel(j.ajustes);
   }
   // El celular cambió qué leads trabaja Marki y qué hace con ellos (el puente ya lo validó; aquí se revisa otra vez).
