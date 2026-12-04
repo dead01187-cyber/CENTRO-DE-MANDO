@@ -64,6 +64,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import llavero as llaves_mod  # noqa: E402
 import arbitro as arbitro_mod  # noqa: E402
 import control as control_mod
+import papa as papa_mod
 import obsidian as obsidian_mod
 import servicios as servicios_mod  # noqa: E402
 
@@ -407,6 +408,7 @@ class Puente:
             self.servicios.servicios["rayo"].ms = reloj
         # Control de Marki desde el celular: OTRO servidor, aparte, que solo se prende si el jefe lo pide
         self.control = control_mod.Control(self.home)
+        self.papa = papa_mod.Papa(self.home)  # v1.116.0: el celular de mi papá (solo ve la llamada en turno)
         self.obsidian = obsidian_mod.Obsidian(self.home)  # bóveda de Obsidian: Capi lee una carpeta; las guías se escriben en otra
 
     def token_ok(self, valor):
@@ -732,6 +734,8 @@ def hacer_manejador(puente):
                     return self._json(400, {"error": str(e)})
             if ruta == "/control":
                 return self._json(200, puente.control.publico())
+            if ruta == "/papa":
+                return self._json(200, puente.papa.publico())
             if ruta == "/servicios":
                 return self._json(200, {"servicios": puente.servicios.lista()})
             m = re.fullmatch(r"/servicios/([a-z_]{1,30})", ruta)
@@ -827,6 +831,16 @@ def hacer_manejador(puente):
                     return self._json(200, puente.control.codigo_nuevo())
                 if ruta == "/control/desconectar":
                     return self._json(200, puente.control.desconectar())
+                if ruta == "/papa/prender":
+                    return self._json(200, puente.papa.prender())
+                if ruta == "/papa/apagar":
+                    return self._json(200, puente.papa.apagar())
+                if ruta == "/papa/codigo":
+                    return self._json(200, puente.papa.codigo_nuevo())
+                if ruta == "/papa/desconectar":
+                    return self._json(200, puente.papa.desconectar())
+                if ruta == "/papa/latido":  # Marki manda el lead que está marcando (o nada)
+                    return self._json(200, puente.papa.latido(self._cuerpo().get("llamada") or {}))
                 if ruta == "/control/latido":  # Marki manda su estado y recoge las órdenes del celular
                     return self._json(200, puente.control.latido(self._cuerpo().get("estado") or {}))
                 if ruta == "/control/resi":  # Resi / Resi 2 suben sus casos "por atender" y recogen las órdenes del celular
@@ -862,6 +876,11 @@ def main():
             puente.control.prender()
         except OSError as e:
             print(f"Aviso: no pude prender el control del celular ({e}).", file=sys.stderr)
+    if puente.papa.activo:  # el celular de mi papá también se queda prendido si así lo dejaste
+        try:
+            puente.papa.prender()
+        except OSError as e:
+            print(f"Aviso: no pude prender el celular de mi papá ({e}).", file=sys.stderr)
     if not puente.origenes:
         print("Aviso: ~/.navi/config.json no tiene el ID de la extensión; la extensión no podrá hablar con el puente.", file=sys.stderr)
     print(f"Puente de Navi {VERSION} escuchando en http://{HOST}:{srv.server_address[1]} · recetas: {', '.join(sorted(puente.recetas))}", flush=True)
