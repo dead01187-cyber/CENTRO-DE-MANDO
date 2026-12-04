@@ -35,3 +35,12 @@ hace **en el celular** ("Marki va a marcar y a MANDAR SMS… ¿Empezar?") y en l
 ## Archivos
 `puente/control.py` (servidor del celular y su página), endpoints `/control/*` en `puente/puente.py`, la caja en
 `al.html` y el enlace en `al.js`. Pruebas: `tests/puente/test_control.py` y `tests/e2e/control-marki.e2e.js`.
+
+## v1.117.0 · Quitar números malos y "Mover a No Active Plans"
+
+- Mientras Marki trabaja un lead, en el iPhone salen sus números **solo con los últimos 4 dígitos** (`•••-0182`), cada uno con un botón rojo **Quitar**.
+  Pregunta antes; luego Marki lo borra del lead en Lofty (igual que el botón "Borrar" de la Mac) y ya no se le marca ni manda SMS.
+  - El puente solo acepta quitar un número del lead que Marki tiene en pantalla en ese momento, y solo si coinciden los 4 dígitos.
+  - Si el lead ya cambió, o hay dos números que terminan igual, Marki no borra nada y lo dice en su bitácora (ese caso se hace en la Mac).
+- El botón **"Contestó"** ahora es **"Mover a No Active Plans"**: pregunta antes y, al colgar, Marki pasa el lead a *No Active Plans* (quita el tag, como siempre).
+- Pruebas: `tests/puente/test_control.py` (validación de la orden) y `tests/e2e/control-quitar.e2e.js` (de punta a punta).
