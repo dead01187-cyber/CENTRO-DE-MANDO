@@ -712,7 +712,10 @@ document.getElementById("usarTexi").onclick = async () => {
   if (!$("ctlBtn") || !window.PuenteCliente) return;
   let prendido = false, info = null, reloj = 0;
   const estado = () => ({ corriendo: running, nombre: leadActual, estado: $("status").textContent.trim().slice(0, 140), filtro: [cfg.filterStage, cfg.filterTag].filter(Boolean).join(" · ").slice(0, 60),
-    hechos: stats.done, sms: stats.sms, llamadas: stats.calls, contestaron: stats.answered, errores: stats.errors, doSms: !!cfg.doSms });
+    hechos: stats.done, sms: stats.sms, llamadas: stats.calls, contestaron: stats.answered, errores: stats.errors, doSms: !!cfg.doSms,
+    // v1.113.0: qué leads trabaja y qué hace con ellos (para verlo y cambiarlo desde el celular)
+    ajustes: { etapa: cfg.filterStage || "", tag: cfg.filterTag || "", tipo: cfg.filterTipo || "", hace: cfg.doCalls && cfg.doSms ? "ambos" : cfg.doCalls ? "llamar" : "sms" },
+    opciones: [...document.querySelectorAll("#stages option")].map((o) => o.value).filter(Boolean).slice(0, 30) });
   const HACER = {
     iniciar: () => { if (!running) { log("📱 Orden del celular: iniciar."); run({ remoto: true }); } },
     parar: () => { if (running) { log("📱 Orden del celular: parar."); $("stop").click(); } },
@@ -737,6 +740,19 @@ document.getElementById("usarTexi").onclick = async () => {
     if (!j) return;
     if (j.activo === false) { prendido = false; info = { ...(info || {}), activo: false }; pintar(); latir(); return; }
     for (const o of j.ordenes || []) if (HACER[o]) HACER[o]();
+    if (j.ajustes) await ajustarDesdeCel(j.ajustes);
+  }
+  // El celular cambió qué leads trabaja Marki y qué hace con ellos (el puente ya lo validó; aquí se revisa otra vez).
+  async function ajustarDesdeCel(a) {
+    if (running) { log("📱 Ajustes del celular ignorados: Marki está trabajando."); return; }
+    const etapa = String(a.etapa || "").trim().slice(0, 40), tag = String(a.tag || "").trim().slice(0, 40);
+    if (!etapa || !["", "1", "2"].includes(a.tipo) || !["sms", "llamar", "ambos"].includes(a.hace)) return;
+    cfg.filterStage = etapa; cfg.filterTag = tag; cfg.filterTipo = a.tipo;
+    cfg.doSms = a.hace !== "llamar"; cfg.doCalls = a.hace !== "sms";
+    FIELDS.forEach((f) => ($(f).value = cfg[f]));
+    CHECKS.forEach((f) => ($(f).checked = !!cfg[f]));
+    await chrome.storage.local.set({ alCfg: cfg });
+    log(`📱 Desde el celular: trabaja “${etapa}”${tag ? ` con el tag “${tag}”` : ""}${a.tipo ? ` (solo ${TIPO_NOMBRE[a.tipo]})` : ""} y ${a.hace === "ambos" ? "llama y manda SMS" : a.hace === "llamar" ? "solo llama" : "solo manda SMS"}.`);
   }
   function latir() { clearInterval(reloj); reloj = prendido ? setInterval(latido, 2000) : 0; }
   const accion = (ruta) => async () => { const j = await PuenteCliente.pedir(ruta, { method: "POST", body: {} }); if (j) { info = j; prendido = !!j.activo; pintar(); latir(); } else $("ctlTxt").textContent = "No pude hablar con el puente: revisa que esté instalado y con su clave (pestaña Puente)."; };
