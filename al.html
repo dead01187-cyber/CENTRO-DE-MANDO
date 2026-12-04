@@ -105,6 +105,19 @@
     </div>
   </div>
 
+  <div class="card" id="papCaja">
+    <div class="row" style="justify-content:space-between;align-items:center"><b>Celular de mi papá</b> <button id="papBtn">Prender</button></div>
+    <div class="muted" id="papTxt">Apagado. Al prenderlo, en el celular de tu papá sale el lead que Marki está marcando: nombre, domicilio, precio de la propiedad y sus números. Él solo mira; no puede mandar órdenes.</div>
+    <div id="papDatos" hidden>
+      <div style="margin-top:6px">1. En el celular de tu papá abre: <b id="papUrl" style="user-select:all"></b> <span class="muted" id="papUrl2"></span></div>
+      <div class="muted" id="papTs" style="margin-top:2px;user-select:all"></div>
+      <div style="margin-top:4px">2. Que escriba este código: <b id="papCodigo" style="font-size:22px;letter-spacing:3px"></b> <span class="muted" id="papSeg"></span></div>
+      <div class="row" style="margin-top:6px"><button id="papNuevo">Otro código</button><button id="papDesconectar">Desconectar su celular</button></div>
+      <div class="muted" id="papViendo" style="margin-top:4px"></div>
+      <div class="muted" style="margin-top:4px">Es aparte de tu control (otro código, otra llave). Aquí sí van los números completos: solo en tu WiFi o por Tailscale, nunca en una red pública.</div>
+    </div>
+  </div>
+
   <div class="card">
     <div id="status">Detenido</div>
     <div id="counts" class="muted"></div>

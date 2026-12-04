@@ -89,7 +89,9 @@ function leadAddress(lead) {
 }
 
 let leadActual = ""; // nombre del lead en turno (lo único del lead que ve el control del celular)
+let precioActual = null, marcandoAhora = ""; // v1.116.0: para el celular de mi papá
 function setCurrent(lead) {
+  precioActual = null; marcandoAhora = "";
   if (!lead) { leadActual = ""; $("current").innerHTML = ""; return; }
   const name = `${lead.firstName || ""} ${lead.lastName || ""}`.trim();
   leadActual = name;
@@ -142,6 +144,8 @@ async function pintarPrecio(lead) {
   if (!z || z.error || z.noEncontrada || (!z.zest && !z.precio)) { box.textContent = z && z.noEncontrada ? "Zillow no encontró esta dirección" : "No pude leer el precio en Zillow"; box.classList.add("sin"); return; }
   box.classList.remove("sin");
   const venta = /FOR_SALE|PENDING/.test(z.estado) && z.precio ? ` · En venta: ${money(z.precio)}` : "";
+  precioActual = { leadId: lead.leadId, precio: z.zest || z.precio || 0, venta: /FOR_SALE|PENDING/.test(z.estado) ? z.precio || 0 : 0, renta: z.renta || 0,
+    txt: `${z.zest ? "Zestimate" : "Precio"}${venta}${z.renta ? ` · Renta ${money(z.renta)}/mes` : ""} · Zillow` };
   const a = document.createElement("a"); a.href = z.url; a.target = "_blank"; a.title = "Ver en Zillow";
   a.textContent = `${money(z.zest || z.precio)}`;
   const s2 = document.createElement("span"); s2.className = "fuente"; s2.textContent = `Zestimate${venta}${z.renta ? ` · Renta ${money(z.renta)}/mes` : ""} · Zillow`;
@@ -525,12 +529,14 @@ async function processLead(lead) {
       if (stopRequested || skipFlag || answeredFlag) break;
       if (borrados.has(d10(p))) { log(`  ↷ ${fmt(p)} — lo borraste, no se marca`); continue; }
       setStatus(`Llamando a ${name}: ${fmt(p)}`);
+      marcandoAhora = d10(p);
       const r = await callOnPage(tabId, p);
       if (r && r.ok) { stats.calls++; log(`  ${fmt(p)} — guardada`); if (window.Cerebro) Cerebro.anotar({ leadId: lead.leadId, canal: "llamada", robot: "Marki", tel: d10(p) }).catch(() => {}); }
       else { log(`  ${fmt(p)} — ${r ? r.error : "sin respuesta"}`); if (!stopRequested) stats.errors++; }
       setCounts();
       await sleep(1500);
     }
+    marcandoAhora = "";
   }
 
   if (stopRequested) { log("  ■ Detenido. Este lead se queda como estaba."); return; }
@@ -760,4 +766,46 @@ document.getElementById("usarTexi").onclick = async () => {
   $("ctlNuevo").onclick = accion("/control/codigo");
   $("ctlDesconectar").onclick = async () => { await accion("/control/desconectar")(); log("📱 Celulares desconectados: hay que emparejar otra vez con el código nuevo."); };
   leer(); setInterval(() => { if (prendido) leer(); }, 30000); // refresca el código y la dirección
+})();
+
+// ---------- Celular de mi papá (puente/papa.py, v1.116.0): solo ve el lead que Marki está marcando ----------
+(function () {
+  if (!$("papBtn") || !window.PuenteCliente) return;
+  let prendido = false, info = null, reloj = 0;
+  // Lo que ve tu papá: solo mientras Marki trabaja y hay lead en pantalla. Nada de llaves, notas ni otros leads.
+  function llamada() {
+    if (!running || !actual) return null;
+    const l = actual, tels = (l.phones || []).map(d10).filter((t) => t.length === 10 && !borrados.has(t));
+    const pr = precioActual && precioActual.leadId === l.leadId ? precioActual : null;
+    return { nombre: `${l.firstName || ""} ${l.lastName || ""}`.trim(), domicilio: leadAddress(l) || "", etapa: l.stage || "",
+      precio: pr ? pr.precio : 0, venta: pr ? pr.venta : 0, renta: pr ? pr.renta : 0, precioTxt: pr ? pr.txt : "",
+      tels, marcando: marcandoAhora, estado: $("status").textContent.trim().slice(0, 120) };
+  }
+  function pintar() {
+    const on = !!(info && info.activo);
+    $("papBtn").textContent = on ? "Apagar" : "Prender"; $("papDatos").hidden = !on;
+    $("papTxt").textContent = on ? "Prendido. En tu WiFi usa la primera dirección; fuera de casa, la de Tailscale (tu papá también necesita Tailscale con tu cuenta)." :
+      "Apagado. Al prenderlo, en el celular de tu papá sale el lead que Marki está marcando: nombre, domicilio, precio de la propiedad y sus números. Él solo mira; no puede mandar órdenes.";
+    if (!on) return;
+    const d = info.direcciones || [], ts = d.find((u) => /\/\/100\./.test(u)), red = d.filter((u) => u !== ts);
+    $("papUrl").textContent = red[red.length - 1] || "(no encontré la dirección de esta Mac en la red)"; $("papUrl2").textContent = red.length > 1 ? `o ${red[0]}` : "";
+    $("papTs").textContent = ts ? `Fuera de casa (Tailscale): ${ts}` : "Fuera de casa: instala Tailscale en esta Mac y en el celular de tu papá (tu misma cuenta).";
+    $("papCodigo").textContent = info.codigo ? info.codigo.replace(/(\d{3})(\d{3})/, "$1 $2") : "—";
+    $("papSeg").textContent = info.codigo ? `(vale ${Math.ceil(info.codigo_seg / 60)} min y sirve una vez)` : "(ya se usó o venció: pide otro si vas a conectar otro celular)";
+    $("papViendo").textContent = info.viendo ? "👀 Tu papá tiene la app abierta." : "";
+  }
+  async function leer() { const j = await PuenteCliente.pedir("/papa"); if (j) { info = j; prendido = !!j.activo; pintar(); latir(); } else if (!info) $("papTxt").textContent = "Necesita el puente instalado y con su clave puesta (pestaña Puente)."; return j; }
+  async function latido() {
+    if (!prendido) return;
+    const j = await PuenteCliente.pedir("/papa/latido", { method: "POST", body: { llamada: llamada() } });
+    if (!j) return;
+    if (j.activo === false) { prendido = false; info = { ...(info || {}), activo: false }; pintar(); latir(); return; }
+    if (info && !!j.viendo !== !!info.viendo) { info.viendo = !!j.viendo; pintar(); }
+  }
+  function latir() { clearInterval(reloj); reloj = prendido ? setInterval(latido, 2000) : 0; }
+  const accion = (ruta) => async () => { const j = await PuenteCliente.pedir(ruta, { method: "POST", body: {} }); if (j) { info = j; prendido = !!j.activo; pintar(); latir(); } else $("papTxt").textContent = "No pude hablar con el puente: revisa que esté instalado y con su clave (pestaña Puente)."; };
+  $("papBtn").onclick = async () => { const on = !!(info && info.activo); await accion(on ? "/papa/apagar" : "/papa/prender")(); window.svLog && svLog(`Marki: celular de mi papá ${on ? "APAGADO" : "PRENDIDO"}.`); };
+  $("papNuevo").onclick = accion("/papa/codigo");
+  $("papDesconectar").onclick = async () => { await accion("/papa/desconectar")(); log("👴 Celular de tu papá desconectado: hay que emparejar otra vez con el código nuevo."); };
+  leer(); setInterval(() => { if (prendido) leer(); }, 30000);
 })();
