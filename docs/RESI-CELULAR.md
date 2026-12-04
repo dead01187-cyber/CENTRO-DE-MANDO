@@ -79,3 +79,12 @@ Para que funcione, la Mac debe estar prendida con el Centro de Mando abierto (Re
 - Solo se puede cambiar con Marki parada. El puente solo acepta esos 4 datos con valores conocidos, y la Mac los vuelve a revisar.
 - Resi 2 y Texi 2 (cuenta de Mark) ya no le preguntan a Anna con la llave de Daniel: Anna es de la cuenta principal.
 - Prueba nueva: Texi 2 manda con la llave de Mark → el cliente contesta en esa cuenta → Resi 2 lo recibe y Resi (Daniel) no lo ve.
+
+## ¿Resi 2 está recibiendo? Cómo saberlo (v1.114.0)
+
+- En el celular, arriba de la lista de cada Resi, sale:
+  - "Revisó Lofty hace X min · 24 h: N respondieron (por atender, bajas, ya contestados)".
+  - Si no pudo leer Lofty, el error en rojo (por ejemplo, una llave mala).
+- En Resi / Resi 2 en la Mac hay un botón **Probar cuenta**. Dice de quién es la llave, cuántos SMS salieron y entraron en 7 días, y cuántos de esos tiene Resi.
+- Ojo: en el celular solo salen los clientes **por atender**. No salen las bajas ("Stop", "Unsubscribe"), ni a los que ya les contestaste tú o Resi sola.
+- Plan B: si Lofty no da la lista de entrantes, Resi 2 también revisa a los leads que textéo **Marki**, cuando Marki usa la misma llave (la de Mark).
