@@ -42,7 +42,7 @@ VIEJO_SEG = 12          # si Marki no manda su estado en este tiempo, el celular
 TEXTOS = {"nombre": 60, "estado": 140, "filtro": 60}
 NUMEROS = ("hechos", "sms", "llamadas", "contestaron", "errores", "pendientes")
 CUENTAS_RESI = ("rs", "rc")          # Resi (Sellers) y Resi 2 (Buyers)
-ORDENES_RESI = ("mandar", "cerrar")
+ORDENES_RESI = ("mandar", "cerrar", "etapa")  # v1.112.0: también mover la etapa (pipeline) en Lofty
 MAX_CASOS, MAX_CONV, MAX_SMS = 60, 6, 480
 TAILSCALE = ipaddress.ip_network("100.64.0.0/10")
 TAILSCALE6 = ipaddress.ip_network("fd7a:115c:a1e0::/48")
@@ -100,7 +100,25 @@ def limpiar_caso(c):
             conv.append({"dir": "in" if m.get("dir") == "in" else "out", "texto": _texto(m.get("texto"), 400), "t": _entero(m.get("t"))})
     return {"id": lead, "nombre": _texto(c.get("nombre"), 60), "cat": _texto(c.get("cat"), 20), "catTxt": _texto(c.get("catTxt"), 30),
             "urgente": bool(c.get("urgente")), "t": _entero(c.get("t")), "resumen": _texto(c.get("resumen"), 240),
-            "borrador": _texto(c.get("borrador"), MAX_SMS), "etapa": _texto(c.get("etapa"), 40), "tels": tels, "conv": conv}
+            "borrador": _texto(c.get("borrador"), MAX_SMS), "etapa": _texto(c.get("etapa"), 40), "sugerida": _texto(c.get("sugerida"), 40),
+            "tels": tels, "conv": conv}
+
+
+def nombre_etapa(v):
+    """Una etapa de Lofty que manda el celular: una línea, sin nada raro, de 1 a 40 letras. "" si no sirve."""
+    t = " ".join(_texto(v, 80).split())
+    if not 1 <= len(t) <= 40 or any(ch in t for ch in "<>{}[]|`$;="):
+        return ""
+    return t
+
+
+def limpiar_etapas(lista):
+    salen = []
+    for e in (lista if isinstance(lista, list) else [])[:40]:
+        t = nombre_etapa(e) if isinstance(e, str) else ""
+        if t and t not in salen:
+            salen.append(t)
+    return salen[:30]
 
 
 def direcciones(puerto):
@@ -266,11 +284,11 @@ class Control:
 
     # ---------- Resi y Resi 2 en el celular (v1.109.0) ----------
     def _resi_vacio(self):
-        self.resi = {k: {"t": 0, "casos": []} for k in CUENTAS_RESI}
+        self.resi = {k: {"t": 0, "casos": [], "etapas": []} for k in CUENTAS_RESI}
         self.resi_cola = {k: [] for k in CUENTAS_RESI}
         self.resi_res = []   # cómo salieron las órdenes: [{id, ok, msg, t}]
 
-    def resi_latido(self, cuenta, casos, resultados=None):
+    def resi_latido(self, cuenta, casos, resultados=None, etapas=None):
         """Lo llama la extensión (Resi / Resi 2) cada pocos segundos: sube sus casos y recoge las órdenes del celular."""
         if cuenta not in CUENTAS_RESI:
             return {"error": "cuenta desconocida"}
@@ -278,7 +296,7 @@ class Control:
             return {"activo": False, "ordenes": []}
         limpios = [x for x in (limpiar_caso(c) for c in (casos or [])[:MAX_CASOS]) if x]
         with self.candado:
-            self.resi[cuenta] = {"t": self.reloj(), "casos": limpios}
+            self.resi[cuenta] = {"t": self.reloj(), "casos": limpios, "etapas": limpiar_etapas(etapas)}
             for r in (resultados or [])[:20]:
                 if isinstance(r, dict) and r.get("id"):
                     self.resi_res.append({"id": _texto(r.get("id"), 20), "ok": bool(r.get("ok")), "msg": _texto(r.get("msg"), 200), "t": self.reloj()})
@@ -292,7 +310,7 @@ class Control:
         for k in CUENTAS_RESI:
             d = self.resi[k]
             vivo = bool(d["t"]) and ahora - d["t"] < VIEJO_SEG
-            cuentas[k] = {"conectado": vivo, "casos": d["casos"] if vivo else [], "en_cola": len(self.resi_cola[k])}
+            cuentas[k] = {"conectado": vivo, "casos": d["casos"] if vivo else [], "etapas": d.get("etapas", []) if vivo else [], "en_cola": len(self.resi_cola[k])}
         return {"cuentas": cuentas, "resultados": [r for r in self.resi_res if ahora - r["t"] < 600]}
 
     def resi_ordenar(self, j):
@@ -312,6 +330,11 @@ class Control:
             if not 0 <= tel < 6:
                 return ""
             o.update({"texto": texto, "tel": tel})
+        if tipo == "etapa":
+            etapa = nombre_etapa(j.get("etapa"))
+            if not etapa:
+                return ""
+            o["etapa"] = etapa
         with self.candado:
             if not any(c["id"] == caso for c in self.resi[cuenta]["casos"]):
                 return ""  # ese caso ya no está "por atender"
@@ -370,6 +393,8 @@ select{width:100%;margin-top:8px;font:inherit;font-size:16px;padding:11px 14px;b
 .acc{display:grid;grid-template-columns:2fr 1fr;gap:10px;margin-top:12px}.acc button{padding:15px 6px;font-size:16px;border-radius:999px}
 .lofty{display:block;margin-top:12px;font-size:15px;color:var(--azul);text-align:center;text-decoration:none;font-weight:500}.cuenta{font-size:12px;color:var(--gris);text-align:right;margin-top:4px}
 .vacio{color:var(--gris);font-size:15px;text-align:center;padding:18px 8px}
+.etapa{margin-top:12px;padding-top:12px;border-top:1px solid rgba(60,64,80,.12)}.et-txt{font-size:14px;color:var(--gris)}
+.etapa .sug{display:block;width:100%;margin-top:8px;padding:12px 8px;font-size:15px;border-radius:999px;background:linear-gradient(180deg,rgba(255,180,50,.95),rgba(245,145,10,.95))}
 </style></head><body>
 <h1><span class="punto" id="punto"></span><span id="titulo">Marki</span></h1><div class="sub" id="sub">Control desde tu celular</div>
 <div id="par" class="card" hidden><div>Escribe el <b>código de 6 dígitos</b> que aparece en Marki, en tu Mac.</div><div style="margin-top:12px"><input id="cod" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="000000"></div>
@@ -401,21 +426,30 @@ function pinta(j){const e=j.estado||{};ultimo=e;if(tab==="marki"){$("punto").cla
 const borr={},mias={},vistos=new Set();let huella="",primera=true;
 const el=(t,cls,txt)=>{const e=document.createElement(t);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e};
 const hace=(t)=>{if(!t)return"";const m=Math.round((Date.now()-t)/60000);return m<1?"ahora":m<60?"hace "+m+" min":m<1440?"hace "+Math.round(m/60)+" h":"hace "+Math.round(m/1440)+" d"};
-function caso(cuenta,c){const k=cuenta+":"+c.id,d=el("div","caso"+(c.urgente||c.cat==="caliente"?" urg":""));
+function caso(cuenta,c,etapas){const k=cuenta+":"+c.id,d=el("div","caso"+(c.urgente||c.cat==="caliente"?" urg":""));
  const cab=el("div","cab");cab.append(el("b",null,c.nombre||"(sin nombre)"),el("span","hace",hace(c.t)));d.append(cab);
  const tags=el("div");tags.append(el("span","tag"+(c.cat==="caliente"?" hot":c.cat==="interesado"?" int":""),c.catTxt||c.cat||""));if(c.urgente)tags.append(el("span","tag hot","urgente"));if(c.etapa)tags.append(el("span","tag",c.etapa));d.append(tags);
  if(c.resumen)d.append(el("div","res",c.resumen));
  for(const m of c.conv||[]){const b=el("div","msg "+m.dir,m.texto||"(sin texto)");b.append(el("small",null,(m.dir==="in"?"Cliente · ":"Tú · ")+hace(m.t)));d.append(b)}
  const ta=el("textarea");ta.value=borr[k]!=null?borr[k]:(c.borrador||"");ta.placeholder="Escribe tu respuesta…";ta.oninput=()=>{borr[k]=ta.value};d.append(ta);
- let sel=null;if((c.tels||[]).length>1){sel=el("select");c.tels.forEach((t,i)=>{const o=el("option",null,"Al número "+t);o.value=String(i);sel.append(o)});d.append(sel)}
+ let sel=null;if((c.tels||[]).length>1){sel=el("select","tel");c.tels.forEach((t,i)=>{const o=el("option",null,"Al número "+t);o.value=String(i);sel.append(o)});d.append(sel)}
  const acc=el("div","acc"),bm=el("button","mandar","Mandar"),bc=el("button","cerrar","Ya lo atendí");acc.append(bm,bc);d.append(acc);
  bm.onclick=async()=>{const texto=ta.value.trim();if(!texto){aviso("El mensaje está vacío.");return}const tel=sel?Number(sel.value):0;
   if(!confirm("Mandar a "+(c.nombre||"este cliente")+" ("+((c.tels||[])[tel]||"")+"):"+NL+NL+texto+NL+NL+"Un SMS mandado ya no se puede borrar."))return;
   await orden(cuenta,{tipo:"mandar",caso:c.id,texto,tel},bm,"Enviando… lo manda tu Mac con las reglas de siempre.")};
  bc.onclick=()=>orden(cuenta,{tipo:"cerrar",caso:c.id},bc,"Listo: lo quito de por atender.");
+ const et=el("div","etapa");et.append(el("div","et-txt","Etapa en Lofty: "+(c.etapa||"?")));
+ if(c.sugerida&&c.sugerida!==c.etapa){const bs=el("button","sug","Mover a “"+c.sugerida+"” (sugerida)");bs.onclick=()=>moverEt(cuenta,c,c.sugerida,bs);et.append(bs)}
+ const se=el("select","mover"),o0=el("option",null,"Mover etapa en Lofty…");o0.value="";se.append(o0);
+ for(const e of etapas||[])if(e!==c.etapa){const o=el("option",null,e);o.value=e;se.append(o)}
+ const oo=el("option",null,"Otra etapa…");oo.value="+otra";se.append(oo);
+ se.onchange=()=>{let e=se.value;se.value="";if(!e)return;if(e==="+otra"){e=(prompt("Escribe el nombre exacto de la etapa en Lofty:")||"").trim();if(!e)return}moverEt(cuenta,c,e,se)};
+ et.append(se);d.append(et);
  const a=el("a","lofty","Abrir en Lofty ↗");a.href="https://crm.lofty.com/admin/home/detail?leadId="+encodeURIComponent(c.id);a.target="_blank";a.rel="noopener noreferrer";d.append(a);
  return d}
 function aviso(t){$("resiAviso").textContent=t||""}
+function moverEt(cuenta,c,e,b){if(!confirm("Mover a "+(c.nombre||"este cliente")+" de “"+(c.etapa||"?")+"” a “"+e+"” en Lofty?"))return;
+ orden(cuenta,{tipo:"etapa",caso:c.id,etapa:e},b,"Moviendo la etapa… lo hace tu Mac y revisa que Lofty la cambió.")}
 async function orden(cuenta,o,b,txt){b.disabled=true;try{const j=await pedir("/resi/orden",{cuenta,...o});mias[j.id]=Date.now();aviso(txt);if(navigator.vibrate)navigator.vibrate(30)}catch(e){aviso(e.message);b.disabled=false}}
 function pintaResi(j){const cs=j.cuentas||{},rs=cs.rs||{},rc=cs.rc||{};const n=(rs.casos||[]).length+(rc.casos||[]).length;$("badge").textContent=n?String(n):"";
  for(const r of j.resultados||[])if(mias[r.id]){delete mias[r.id];aviso((r.ok?"✓ ":"✗ ")+r.msg)}
@@ -424,11 +458,11 @@ function pintaResi(j){const cs=j.cuentas||{},rs=cs.rs||{},rc=cs.rc||{};const n=(
  if(tab!=="resi")return;
  const vivo=rs.conectado||rc.conectado;$("punto").className="punto "+(vivo?"on":"off");
  $("sub").textContent=vivo?(n?n+" por atender":"Nadie esperando respuesta"):"Resi no contesta: abre el Centro de Mando en tu Mac";
- const h=JSON.stringify([rs.conectado,rc.conectado,rs.casos,rc.casos]);const enfocado=document.activeElement&&document.activeElement.tagName==="TEXTAREA";
+ const h=JSON.stringify([rs.conectado,rc.conectado,rs.casos,rc.casos,rs.etapas,rc.etapas]);const enfocado=document.activeElement&&["TEXTAREA","SELECT"].includes(document.activeElement.tagName);
  if(h===huella||enfocado)return;huella=h;const L=$("resiLista");L.textContent="";
  for(const [k,nombre,d] of [["rs","Resi · Texi y Compri",rs],["rc","Resi 2 · Texi 2",rc]]){L.append(el("div","cta",nombre+(d.conectado?"":" · sin conexión")));
   if(!(d.casos||[]).length){L.append(el("div","vacio",d.conectado?"Nadie esperando respuesta.":"Abre el Centro de Mando en tu Mac."));continue}
-  for(const c of d.casos)L.append(caso(k,c))}}
+  for(const c of d.casos)L.append(caso(k,c,d.etapas))}}
 async function tic(){if(!clave)return;try{if(tab==="marki")pinta(await pedir("/estado"));pintaResi(await pedir("/resi"))}catch(e){$("punto").className="punto off";$("sub").textContent=e.message}}
 async function ordenM(o,txt){if(ocupado)return;ocupado=true;$("aviso").textContent="Enviando orden…";try{await pedir("/orden",{orden:o});$("aviso").textContent=txt;if(navigator.vibrate)navigator.vibrate(30)}catch(e){$("aviso").textContent=e.message}
  setTimeout(()=>{ocupado=false;tic()},900)}
