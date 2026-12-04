@@ -89,8 +89,9 @@ class ControlTest(Base):
     def test_solo_cuatro_ordenes_y_nada_mas_del_puente(self):
         clave = self.emparejado()
         for o in C.ORDENES:
-            self.assertEqual(self.cel("POST", "/orden", {"orden": o}, clave=clave)[0], 200)
-        for mala in ["borrar", "rm -rf", "", None, 5, "iniciar; parar"]:
+            if o != "quitar":
+                self.assertEqual(self.cel("POST", "/orden", {"orden": o}, clave=clave)[0], 200)
+        for mala in ["borrar", "rm -rf", "", None, 5, "iniciar; parar", "contesto"]:
             self.assertEqual(self.cel("POST", "/orden", {"orden": mala}, clave=clave)[0], 400)
         self.assertEqual(self.cel("POST", "/orden", {"orden": "iniciar", "x": "y" * 400}, clave=clave)[0], 413)
         for ruta in ["/salud", "/llaves", "/tarea", "/cerebro/contactos", "/rayo/estado", "/control", "/../token"]:
@@ -110,8 +111,28 @@ class ControlTest(Base):
         self.assertEqual(self.pedir("POST", "/control/latido", {"estado": estado})[2]["ordenes"], [], "ya se entregó")
         v = self.cel("GET", "/estado", clave=clave)[1]
         self.assertTrue(v["conectado"]); self.assertEqual(v["estado"]["nombre"], "Sergio Alvarez"); self.assertEqual(v["estado"]["sms"], 2)
-        self.assertEqual(sorted(v["estado"]), sorted(["corriendo", "doSms", "nombre", "estado", "filtro", "hechos", "sms", "llamadas", "contestaron", "errores", "pendientes", "ajustes", "opciones"]),
+        self.assertEqual(sorted(v["estado"]), sorted(["corriendo", "doSms", "nombre", "estado", "filtro", "hechos", "sms", "llamadas", "contestaron", "errores", "pendientes", "ajustes", "opciones", "lead", "tels"]),
                          "ni teléfono, ni domicilio, ni llaves salen al celular")
+
+    def test_quitar_numero_solo_del_lead_en_turno_y_con_4_digitos(self):
+        clave = self.emparejado()
+        estado = {"corriendo": True, "nombre": "Ana", "lead": "1131278502943601", "tels": ["0101", "0102", "12345", "x1y2", "0101"]}
+        self.pedir("POST", "/control/latido", {"estado": estado})
+        v = self.cel("GET", "/estado", clave=clave)[1]["estado"]
+        self.assertEqual(v["tels"], ["0101", "0102"], "solo los últimos 4 dígitos, sin repetidos")
+        self.assertEqual(v["lead"], "1131278502943601")
+        orden = lambda **k: self.cel("POST", "/orden", {"orden": "quitar", **k}, clave=clave)[0]
+        self.assertEqual(orden(lead="1131278502943601", tel="0102"), 200)
+        for mala in [dict(lead="999", tel="0102"), dict(lead="1131278502943601", tel="9999"), dict(lead="1131278502943601", tel="949555010"),
+                     dict(lead="1131278502943601; rm", tel="0102"), dict(tel="0102"), dict(lead="1131278502943601")]:
+            self.assertEqual(orden(**mala), 400, mala)
+        self.assertEqual(self.pedir("POST", "/control/latido", {"estado": estado})[2]["ordenes"], ["quitar:1131278502943601:0102"])
+        # Marki parado: no se quita nada
+        self.pedir("POST", "/control/latido", {"estado": {**estado, "corriendo": False}})
+        self.assertEqual(orden(lead="1131278502943601", tel="0101"), 400)
+        # sin lead no van números
+        self.pedir("POST", "/control/latido", {"estado": {"corriendo": True, "tels": ["0101"]}})
+        self.assertEqual(self.cel("GET", "/estado", clave=clave)[1]["estado"]["tels"], [])
 
     def test_desconectar_cambia_la_llave_y_sin_latido_dice_sin_conexion(self):
         clave = self.emparejado()

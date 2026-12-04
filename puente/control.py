@@ -5,8 +5,10 @@
 # a propósito y que sí escucha en la red de la casa (puerto 8766). Solo sabe hacer tres cosas:
 #   GET  /            la página con los botones (no trae ningún dato)
 #   POST /emparejar   cambia el código de 6 dígitos que se ve en la Mac por la llave de este celular
-#   GET  /estado      cómo va Marki (nombre del lead y avance; nunca teléfono ni domicilio)
-#   POST /orden       una de CUATRO órdenes fijas: iniciar, parar, contesto, saltar
+#   GET  /estado      cómo va Marki (nombre del lead, avance y los últimos 4 dígitos de sus números; nunca el número
+#                     completo ni el domicilio)
+#   POST /orden       una de CINCO órdenes fijas: iniciar, parar, noactive (mover a No Active Plans), saltar y
+#                     quitar (v1.117.0: borrar del lead en turno el número que termina en esos 4 dígitos)
 #   GET  /resi        (v1.109.0) los clientes que contestaron a Resi y Resi 2 y están "por atender": nombre, plática,
 #                     borrador y los últimos 4 dígitos de sus números (nunca el número completo ni el domicilio)
 #   POST /resi/orden  una de DOS órdenes fijas sobre un caso: "mandar" (contestarle; la extensión pasa el SMS por las
@@ -36,7 +38,8 @@ import time
 from pathlib import Path
 
 PUERTO = int(os.environ.get("NAVI_CONTROL_PUERTO", "8766"))
-ORDENES = ("iniciar", "parar", "contesto", "saltar")
+ORDENES = ("iniciar", "parar", "noactive", "saltar", "quitar")  # v1.117.0: "noactive" en vez de "contesto", y "quitar"
+MAX_TELS = 8
 CODIGO_SEG = 600
 VIEJO_SEG = 12          # si Marki no manda su estado en este tiempo, el celular dice "sin conexión"
 TEXTOS = {"nombre": 60, "estado": 140, "filtro": 60}
@@ -285,9 +288,18 @@ class Control:
                     self.codigo = ""  # demasiados intentos: hay que pedir otro código en la Mac
             return ""
 
-    def ordenar(self, orden):
+    def ordenar(self, orden, lead=None, tel=None):
         if orden not in ORDENES:
             return False
+        if orden == "quitar":
+            # Solo un número del lead que Marki tiene en pantalla ahorita (lead y últimos 4 dígitos tienen que coincidir)
+            lead, tel = str(lead or ""), str(tel or "")
+            e = self.estado
+            if not (lead.isdigit() and len(lead) <= MAX_ID and len(tel) == 4 and tel.isdigit()):
+                return False
+            if not e.get("corriendo") or e.get("lead") != lead or tel not in (e.get("tels") or []):
+                return False
+            orden = f"quitar:{lead}:{tel}"
         with self.candado:
             if orden not in self.cola:
                 self.cola.append(orden)
@@ -320,6 +332,14 @@ class Control:
                 limpio[k] = max(0, min(10**7, int((estado or {}).get(k) or 0)))
             except (TypeError, ValueError):
                 limpio[k] = 0
+        lead = str((estado or {}).get("lead") or "")
+        limpio["lead"] = lead if lead.isdigit() and len(lead) <= MAX_ID else ""
+        tels = []
+        for t in ((estado or {}).get("tels") or [])[:MAX_TELS] if isinstance((estado or {}).get("tels"), list) else []:
+            t = str(t)
+            if len(t) == 4 and t.isdigit() and t not in tels:
+                tels.append(t)
+        limpio["tels"] = tels if limpio["lead"] else []
         aj = (estado or {}).get("ajustes")
         limpio["ajustes"] = (limpiar_ajustes(aj) or {}) if isinstance(aj, dict) else {}
         limpio["opciones"] = limpiar_etapas((estado or {}).get("opciones"))
@@ -418,7 +438,7 @@ button{font:inherit;font-weight:600;border:1px solid rgba(255,255,255,.55);borde
  box-shadow:inset 0 1px 0 rgba(255,255,255,.55),inset 0 -8px 16px rgba(0,0,0,.06),0 8px 22px rgba(60,64,80,.18);transition:transform .15s,opacity .2s}
 button:disabled{opacity:.38;box-shadow:inset 0 1px 0 rgba(255,255,255,.5)}button:active{transform:scale(.96)}
 #iniciar,.mandar{background:linear-gradient(180deg,rgba(64,220,110,.92),rgba(36,190,80,.92))}#parar{background:linear-gradient(180deg,rgba(255,99,88,.92),rgba(235,60,50,.92))}
-#contesto,#conectar{background:linear-gradient(180deg,rgba(40,150,255,.95),rgba(10,120,240,.95))!important}#saltar{background:linear-gradient(180deg,rgba(255,180,50,.95),rgba(245,145,10,.95))}
+#noactive,#conectar{background:linear-gradient(180deg,rgba(40,150,255,.95),rgba(10,120,240,.95))!important}#saltar{background:linear-gradient(180deg,rgba(255,180,50,.95),rgba(245,145,10,.95))}
 .cerrar{background:rgba(255,255,255,.5);color:var(--texto)}
 .aviso{margin-top:12px;font-size:14px;color:#ffc861;min-height:18px;text-align:center;font-weight:500}
 input{font:inherit;font-size:30px;font-weight:600;letter-spacing:8px;text-align:center;width:100%;padding:14px;border-radius:18px;color:var(--texto);outline:none}
@@ -452,6 +472,9 @@ select{width:100%;margin-top:8px;font:inherit;font-size:16px;padding:11px 14px;b
 .aj input.tag{font-size:16px;font-weight:400;letter-spacing:0;text-align:left;padding:11px 14px;border-radius:16px;margin-top:8px}
 .aj .guardar{width:100%;margin-top:10px;padding:12px;font-size:15px;border-radius:999px;background:linear-gradient(180deg,#3d9bff,#0a84ff)}
 .info{margin:14px 6px 0;font-size:13px;line-height:1.4;color:rgba(255,255,255,.78)}.info.mal{color:#ffb4ae;font-weight:600}
+.tels{margin-top:8px}.tels .t{display:flex;align-items:center;justify-content:space-between;padding:7px 0;border-top:1px solid rgba(60,64,80,.10);font-size:16px;font-weight:600}
+.tels .t button{padding:6px 12px;font-size:13px;border-radius:999px;background:linear-gradient(180deg,rgba(255,90,80,.95),rgba(230,50,45,.95))}
+#noactive{font-size:14px}
 .etapa{margin-top:12px;padding-top:12px;border-top:1px solid rgba(60,64,80,.12)}.et-txt{font-size:14px;color:var(--gris)}
 .etapa .sug{display:block;width:100%;margin-top:8px;padding:12px 8px;font-size:15px;border-radius:999px;background:linear-gradient(180deg,rgba(255,180,50,.95),rgba(245,145,10,.95))}
 </style></head><body>
@@ -459,14 +482,14 @@ select{width:100%;margin-top:8px;font:inherit;font-size:16px;padding:11px 14px;b
 <div id="par" class="card" hidden><div>Escribe el <b>código de 6 dígitos</b> que aparece en Marki, en tu Mac.</div><div style="margin-top:12px"><input id="cod" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="000000"></div>
 <div class="bot" style="grid-template-columns:1fr"><button id="conectar">Conectar</button></div><div class="aviso" id="parAviso"></div></div>
 <nav id="tabs" hidden><button data-t="marki" class="on">Marki</button><button data-t="resi">Resi<span class="badge" id="badge"></span></button><button data-t="resi2">Resi 2<span class="badge" id="badge2"></span></button></nav>
-<div id="ctl" hidden><div class="card"><div class="sub" id="filtro"></div><div class="nombre" id="nombre">—</div><div class="est" id="est"></div>
+<div id="ctl" hidden><div class="card"><div class="sub" id="filtro"></div><div class="nombre" id="nombre">—</div><div class="tels" id="tels"></div><div class="est" id="est"></div>
 <div class="nums"><div><b id="n1">0</b><span>terminados</span></div><div><b id="n2">0</b><span>SMS</span></div><div><b id="n3">0</b><span>llamadas</span></div><div><b id="n4">0</b><span>contestaron</span></div></div>
 <div class="aj" id="aj"><div class="fila"><span>Trabaja</span><b id="ajLeads">—</b></div><div class="fila"><span>Hace</span><b id="ajHace">—</b></div>
 <button class="link" id="ajCambiar">Cambiar</button><div id="ajForm" hidden><select id="ajEtapa"></select><input class="tag" id="ajTag" maxlength="40" placeholder="Con el tag (opcional)">
 <div class="seg" id="ajTipo"><button data-v="">Todos</button><button data-v="1">Sellers</button><button data-v="2">Buyers</button></div>
 <div class="seg" id="ajHaceSeg"><button data-v="sms">SMS</button><button data-v="llamar">Llamar</button><button data-v="ambos">Los dos</button></div>
 <button class="guardar" id="ajGuardar">Guardar</button></div></div></div>
-<div class="bot"><button id="iniciar">▶ Iniciar</button><button id="parar">■ Parar</button><button id="contesto">Contestó</button><button id="saltar">Saltar lead</button></div><div class="aviso" id="aviso"></div></div>
+<div class="bot"><button id="iniciar">▶ Iniciar</button><button id="parar">■ Parar</button><button id="noactive">Mover a No Active Plans</button><button id="saltar">Saltar lead</button></div><div class="aviso" id="aviso"></div></div>
 <div id="resi" hidden><div class="info" id="resiInfo"></div><div class="aviso" id="resiAviso"></div><div id="resiLista"></div></div>
 <script>
 const $=(i)=>document.getElementById(i);let clave="";try{clave=localStorage.getItem("markiClave")||""}catch(e){}
@@ -484,9 +507,13 @@ function pinta(j){const e=j.estado||{};ultimo=e;if(tab==="marki"){$("punto").cla
  $("sub").textContent=j.conectado?(e.corriendo?"Trabajando":"En espera"):"Marki no contesta: abre el Centro de Mando en tu Mac"}
  $("filtro").textContent="";$("nombre").textContent=j.conectado?(e.nombre||(e.corriendo?"Buscando lead…":"Sin lead")):"—";$("est").textContent=e.estado||"";
  $("n1").textContent=e.hechos||0;$("n2").textContent=e.sms||0;$("n3").textContent=e.llamadas||0;$("n4").textContent=e.contestaron||0;
- const c=j.conectado&&!ocupado;$("iniciar").disabled=!c||e.corriendo;$("parar").disabled=!c||!e.corriendo;$("contesto").disabled=!c||!e.corriendo;$("saltar").disabled=!c||!e.corriendo;
+ const c=j.conectado&&!ocupado;$("iniciar").disabled=!c||e.corriendo;$("parar").disabled=!c||!e.corriendo;$("noactive").disabled=!c||!e.corriendo;
+ pintaTels(j.conectado&&e.corriendo?e:{},c);$("saltar").disabled=!c||!e.corriendo;
  pintaAj(e,j);
  if(j.en_cola&&j.en_cola.length)$("aviso").textContent="Enviando orden…";else if(!ocupado&&/Enviando/.test($("aviso").textContent))$("aviso").textContent=""}
+// ---------- Marki: quitar un número malo del lead en turno (v1.117.0; solo se ven los últimos 4 dígitos) ----------
+let telsHuella="";function pintaTels(e,c){const ts=e.lead?(e.tels||[]):[];const h=e.lead+"|"+ts.join(",")+"|"+c;if(h===telsHuella)return;telsHuella=h;const T=$("tels");T.textContent="";
+ for(const t of ts){const f=el("div","t","•••-"+t);const b=el("button",null,"Quitar");b.disabled=!c;b.onclick=()=>{if(confirm("¿Quitar el número que termina en "+t+" de "+(e.nombre||"este lead")+" en Lofty?"+NL+NL+"Ya no se le va a marcar ni mandar SMS a ese número."))ordenM("quitar","Quitando el número •••-"+t+"…",{lead:e.lead,tel:t})};f.append(b);T.append(f)}}
 // ---------- Marki: qué leads trabaja y qué hace (v1.113.0) ----------
 const TIPO={"":"Todos","1":"Sellers","2":"Buyers"},HACE={sms:"Manda SMS",llamar:"Llama",ambos:"Llama y manda SMS"};let aj={tipo:"",hace:"sms"};
 function seg(id,v){document.querySelectorAll("#"+id+" button").forEach((b)=>b.classList.toggle("on",b.dataset.v===v))}
@@ -547,10 +574,10 @@ function pintaResi(j){const cs=j.cuentas||{},rs=cs.rs||{},rc=cs.rc||{};const n1=
  if(!n){L.append(el("div","card vacio",d.conectado?"Nadie esperando respuesta.":"Abre el Centro de Mando en tu Mac."));return}
  for(const c of d.casos)L.append(caso(k,c,d.etapas))}
 async function tic(){if(!clave)return;try{if(tab==="marki")pinta(await pedir("/estado"));pintaResi(await pedir("/resi"))}catch(e){$("punto").className="punto off";$("sub").textContent=e.message}}
-async function ordenM(o,txt){if(ocupado)return;ocupado=true;$("aviso").textContent="Enviando orden…";try{await pedir("/orden",{orden:o});$("aviso").textContent=txt;if(navigator.vibrate)navigator.vibrate(30)}catch(e){$("aviso").textContent=e.message}
+async function ordenM(o,txt,mas){if(ocupado)return;ocupado=true;$("aviso").textContent="Enviando orden…";try{await pedir("/orden",{orden:o,...(mas||{})});$("aviso").textContent=txt;if(navigator.vibrate)navigator.vibrate(30)}catch(e){$("aviso").textContent=e.message}
  setTimeout(()=>{ocupado=false;tic()},900)}
 $("iniciar").onclick=()=>{if(confirm(ultimo.doSms?"Marki va a marcar y a MANDAR SMS, lead por lead. ¿Empezar?":"Marki va a empezar a trabajar los leads. ¿Empezar?"))ordenM("iniciar","Iniciando…")};
-$("parar").onclick=()=>ordenM("parar","Parando…");$("contesto").onclick=()=>ordenM("contesto","Anotado: contestó");$("saltar").onclick=()=>ordenM("saltar","Saltando este lead…");
+$("parar").onclick=()=>ordenM("parar","Parando…");$("noactive").onclick=()=>{if(confirm("¿Mover a "+(ultimo.nombre||"este lead")+" a No Active Plans?"))ordenM("noactive","Se mueve a No Active Plans…")};$("saltar").onclick=()=>ordenM("saltar","Saltando este lead…");
 ver();tic();setInterval(tic,3000);
 </script></body></html>"""
 
@@ -625,7 +652,7 @@ def hacer_manejador(control):
             if ruta == "/orden":
                 if not self._con_clave(ip):
                     return
-                return self._responde(200, {"ok": True}) if control.ordenar(j.get("orden")) else self._responde(400, {"error": "orden desconocida"})
+                return self._responde(200, {"ok": True}) if control.ordenar(j.get("orden"), j.get("lead"), j.get("tel")) else self._responde(400, {"error": "orden desconocida"})
             if ruta == "/ajustes":
                 if not self._con_clave(ip):
                     return
