@@ -121,6 +121,25 @@ def limpiar_etapas(lista):
     return salen[:30]
 
 
+HACE = ("sms", "llamar", "ambos")
+TIPOS_LEAD = ("", "1", "2")   # todos, Sellers, Buyers (tipos de Lofty)
+
+
+def limpiar_ajustes(j):
+    """Qué leads trabaja Marki y qué hace con ellos, como lo manda el celular (v1.113.0). None si algo no sirve."""
+    if not isinstance(j, dict):
+        return None
+    etapa = nombre_etapa(j.get("etapa"))
+    tag = j.get("tag") or ""
+    tag = nombre_etapa(tag) if isinstance(tag, str) and tag.strip() else ""
+    if (j.get("tag") or "") and not tag:
+        return None
+    tipo, hace = str(j.get("tipo") or ""), str(j.get("hace") or "")
+    if not etapa or tipo not in TIPOS_LEAD or hace not in HACE:
+        return None
+    return {"etapa": etapa, "tag": tag, "tipo": tipo, "hace": hace}
+
+
 def direcciones(puerto):
     """Cómo se llega a esta Mac desde el celular: por su nombre (.local) y por su número de red."""
     salen = []
@@ -153,6 +172,7 @@ class Control:
         self.srv = None
         self.estado, self.estado_t = {}, 0
         self.cola = []
+        self.ajustes_pend = None
         self._resi_vacio()
         self.codigo, self.codigo_t, self.codigo_fallas = "", 0, 0
         self.fallas = {}       # ip -> [tiempos de intentos fallidos]
@@ -191,7 +211,7 @@ class Control:
         with self.candado:
             srv, self.srv = self.srv, None
             self.activo = False
-            self.codigo, self.cola = "", []
+            self.codigo, self.cola, self.ajustes_pend = "", [], None
             self._resi_vacio()
             self._guardar()
         if srv:
@@ -204,6 +224,7 @@ class Control:
         with self.candado:
             self.clave = secrets.token_urlsafe(24)
             self.cola = []
+            self.ajustes_pend = None
             self.resi_cola = {k: [] for k in CUENTAS_RESI}
             self._guardar()
             self._codigo_nuevo()
@@ -263,9 +284,21 @@ class Control:
             self.cola = self.cola[-6:]
         return True
 
+    def ajustar(self, j):
+        """El celular cambia qué leads trabaja Marki y qué hace con ellos. Solo con Marki parado."""
+        a = limpiar_ajustes(j)
+        if not a:
+            return "ajustes no válidos"
+        with self.candado:
+            if self.estado.get("corriendo"):
+                return "Marki está trabajando: párala primero"
+            self.ajustes_pend = a
+        return ""
+
     def ver(self):
         edad = self.reloj() - self.estado_t if self.estado_t else None
-        return {"conectado": edad is not None and edad < VIEJO_SEG, "estado": self.estado if edad is not None and edad < VIEJO_SEG else {}, "en_cola": list(self.cola)}
+        return {"conectado": edad is not None and edad < VIEJO_SEG, "estado": self.estado if edad is not None and edad < VIEJO_SEG else {}, "en_cola": list(self.cola),
+                "ajustando": bool(self.ajustes_pend)}
 
     # ---------- lo que usa Marki (extensión) ----------
     def latido(self, estado):
@@ -277,10 +310,17 @@ class Control:
                 limpio[k] = max(0, min(10**7, int((estado or {}).get(k) or 0)))
             except (TypeError, ValueError):
                 limpio[k] = 0
+        aj = (estado or {}).get("ajustes")
+        limpio["ajustes"] = (limpiar_ajustes(aj) or {}) if isinstance(aj, dict) else {}
+        limpio["opciones"] = limpiar_etapas((estado or {}).get("opciones"))
         with self.candado:
             self.estado, self.estado_t = limpio, self.reloj()
             ordenes, self.cola = self.cola, []
-        return {"ordenes": ordenes if self.activo else [], "activo": self.activo}
+            ajustes, self.ajustes_pend = self.ajustes_pend, None
+        r = {"ordenes": ordenes if self.activo else [], "activo": self.activo}
+        if ajustes and self.activo:
+            r["ajustes"] = ajustes
+        return r
 
     # ---------- Resi y Resi 2 en el celular (v1.109.0) ----------
     def _resi_vacio(self):
@@ -374,7 +414,7 @@ input{font:inherit;font-size:30px;font-weight:600;letter-spacing:8px;text-align:
 input:focus,textarea:focus,select:focus{border-color:rgba(10,132,255,.6);box-shadow:0 0 0 4px rgba(10,132,255,.18),inset 0 1px 0 rgba(255,255,255,.9)}
 .punto{display:inline-block;width:11px;height:11px;border-radius:50%;background:#aeaeb2;margin-right:9px;box-shadow:0 0 0 3px rgba(255,255,255,.7)}
 .punto.on{background:var(--verde);box-shadow:0 0 0 3px rgba(255,255,255,.7),0 0 12px rgba(48,209,88,.8)}.punto.off{background:var(--rojo)}
-#tabs{background:rgba(255,255,255,.16);-webkit-backdrop-filter:blur(26px) saturate(180%);backdrop-filter:blur(26px) saturate(180%);border:1px solid rgba(255,255,255,.28);box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 10px 30px rgba(0,0,0,.25);display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-top:16px;padding:4px;border-radius:18px;position:sticky;top:calc(6px + env(safe-area-inset-top));z-index:5}
+#tabs{background:rgba(255,255,255,.16);-webkit-backdrop-filter:blur(26px) saturate(180%);backdrop-filter:blur(26px) saturate(180%);border:1px solid rgba(255,255,255,.28);box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 10px 30px rgba(0,0,0,.25);display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;margin-top:16px;padding:4px;border-radius:18px;position:sticky;top:calc(6px + env(safe-area-inset-top));z-index:5}
 #tabs button{padding:10px 8px;border-radius:14px;font-size:15px;background:transparent;border-color:transparent;box-shadow:none;color:#fff;-webkit-backdrop-filter:none;backdrop-filter:none}
 #tabs button.on{color:var(--texto);background:rgba(255,255,255,.9);box-shadow:0 3px 10px rgba(60,64,80,.16),inset 0 1px 0 #fff}
 .badge{display:inline-block;min-width:20px;padding:1px 6px;border-radius:999px;background:var(--rojo);color:#fff;font-size:12px;margin-left:6px;vertical-align:1px}.badge:empty{display:none}
@@ -393,22 +433,34 @@ select{width:100%;margin-top:8px;font:inherit;font-size:16px;padding:11px 14px;b
 .acc{display:grid;grid-template-columns:2fr 1fr;gap:10px;margin-top:12px}.acc button{padding:15px 6px;font-size:16px;border-radius:999px}
 .lofty{display:block;margin-top:12px;font-size:15px;color:var(--azul);text-align:center;text-decoration:none;font-weight:500}.cuenta{font-size:12px;color:var(--gris);text-align:right;margin-top:4px}
 .vacio{color:var(--gris);font-size:15px;text-align:center;padding:18px 8px}
+.aj{margin-top:14px;padding-top:12px;border-top:1px solid rgba(60,64,80,.12);font-size:15px}
+.aj .fila{display:flex;gap:10px;align-items:baseline;padding:3px 0}.aj .fila span{color:var(--gris);font-size:13px;width:58px;flex:none}.aj .fila b{font-weight:600;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.aj .link{background:none;border:0;box-shadow:none;color:var(--azul);padding:4px 0;font-size:14px;font-weight:600;-webkit-backdrop-filter:none;backdrop-filter:none}
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:3px;margin-top:8px;padding:3px;border-radius:14px;background:rgba(120,120,128,.16)}
+.seg button{padding:8px 4px;font-size:14px;border-radius:11px;background:transparent;border:0;box-shadow:none;color:var(--texto);-webkit-backdrop-filter:none;backdrop-filter:none}.seg button.on{background:#fff;box-shadow:0 2px 6px rgba(0,0,0,.12)}
+.aj input.tag{font-size:16px;font-weight:400;letter-spacing:0;text-align:left;padding:11px 14px;border-radius:16px;margin-top:8px}
+.aj .guardar{width:100%;margin-top:10px;padding:12px;font-size:15px;border-radius:999px;background:linear-gradient(180deg,#3d9bff,#0a84ff)}
 .etapa{margin-top:12px;padding-top:12px;border-top:1px solid rgba(60,64,80,.12)}.et-txt{font-size:14px;color:var(--gris)}
 .etapa .sug{display:block;width:100%;margin-top:8px;padding:12px 8px;font-size:15px;border-radius:999px;background:linear-gradient(180deg,rgba(255,180,50,.95),rgba(245,145,10,.95))}
 </style></head><body>
 <h1><span class="punto" id="punto"></span><span id="titulo">Marki</span></h1><div class="sub" id="sub">Control desde tu celular</div>
 <div id="par" class="card" hidden><div>Escribe el <b>código de 6 dígitos</b> que aparece en Marki, en tu Mac.</div><div style="margin-top:12px"><input id="cod" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="000000"></div>
 <div class="bot" style="grid-template-columns:1fr"><button id="conectar">Conectar</button></div><div class="aviso" id="parAviso"></div></div>
-<nav id="tabs" hidden><button data-t="marki" class="on">Marki</button><button data-t="resi">Resi<span class="badge" id="badge"></span></button></nav>
+<nav id="tabs" hidden><button data-t="marki" class="on">Marki</button><button data-t="resi">Resi<span class="badge" id="badge"></span></button><button data-t="resi2">Resi 2<span class="badge" id="badge2"></span></button></nav>
 <div id="ctl" hidden><div class="card"><div class="sub" id="filtro"></div><div class="nombre" id="nombre">—</div><div class="est" id="est"></div>
-<div class="nums"><div><b id="n1">0</b><span>terminados</span></div><div><b id="n2">0</b><span>SMS</span></div><div><b id="n3">0</b><span>llamadas</span></div><div><b id="n4">0</b><span>contestaron</span></div></div></div>
+<div class="nums"><div><b id="n1">0</b><span>terminados</span></div><div><b id="n2">0</b><span>SMS</span></div><div><b id="n3">0</b><span>llamadas</span></div><div><b id="n4">0</b><span>contestaron</span></div></div>
+<div class="aj" id="aj"><div class="fila"><span>Trabaja</span><b id="ajLeads">—</b></div><div class="fila"><span>Hace</span><b id="ajHace">—</b></div>
+<button class="link" id="ajCambiar">Cambiar</button><div id="ajForm" hidden><select id="ajEtapa"></select><input class="tag" id="ajTag" maxlength="40" placeholder="Con el tag (opcional)">
+<div class="seg" id="ajTipo"><button data-v="">Todos</button><button data-v="1">Sellers</button><button data-v="2">Buyers</button></div>
+<div class="seg" id="ajHaceSeg"><button data-v="sms">SMS</button><button data-v="llamar">Llamar</button><button data-v="ambos">Los dos</button></div>
+<button class="guardar" id="ajGuardar">Guardar</button></div></div></div>
 <div class="bot"><button id="iniciar">▶ Iniciar</button><button id="parar">■ Parar</button><button id="contesto">Contestó</button><button id="saltar">Saltar lead</button></div><div class="aviso" id="aviso"></div></div>
 <div id="resi" hidden><div class="aviso" id="resiAviso"></div><div id="resiLista"></div></div>
 <script>
 const $=(i)=>document.getElementById(i);let clave="";try{clave=localStorage.getItem("markiClave")||""}catch(e){}
 const NL=String.fromCharCode(10);let ultimo={},ocupado=false,tab="marki";try{tab=localStorage.getItem("ctlTab")||"marki"}catch(e){}
-function ver(){$("par").hidden=!!clave;$("tabs").hidden=!clave;$("ctl").hidden=!clave||tab!=="marki";$("resi").hidden=!clave||tab!=="resi";
- document.querySelectorAll("#tabs button").forEach((b)=>b.classList.toggle("on",b.dataset.t===tab));$("titulo").textContent=tab==="resi"?"Resi":"Marki";
+function ver(){$("par").hidden=!!clave;$("tabs").hidden=!clave;$("ctl").hidden=!clave||tab!=="marki";$("resi").hidden=!clave||tab==="marki";
+ document.querySelectorAll("#tabs button").forEach((b)=>b.classList.toggle("on",b.dataset.t===tab));$("titulo").textContent=tab==="resi"?"Resi":tab==="resi2"?"Resi 2":"Marki";huella="";
  if(!clave){$("punto").className="punto";$("sub").textContent="Falta conectar este celular"}}
 document.querySelectorAll("#tabs button").forEach((b)=>b.onclick=()=>{tab=b.dataset.t;try{localStorage.setItem("ctlTab",tab)}catch(e){}ver();tic()});
 async function pedir(ruta,cuerpo){const r=await fetch(ruta,{method:cuerpo?"POST":"GET",cache:"no-store",headers:{"X-Control":clave,...(cuerpo?{"Content-Type":"application/json"}:{})},body:cuerpo?JSON.stringify(cuerpo):undefined});
@@ -421,7 +473,24 @@ function pinta(j){const e=j.estado||{};ultimo=e;if(tab==="marki"){$("punto").cla
  $("filtro").textContent=e.filtro||"";$("nombre").textContent=j.conectado?(e.nombre||(e.corriendo?"Buscando lead…":"Sin lead")):"—";$("est").textContent=e.estado||"";
  $("n1").textContent=e.hechos||0;$("n2").textContent=e.sms||0;$("n3").textContent=e.llamadas||0;$("n4").textContent=e.contestaron||0;
  const c=j.conectado&&!ocupado;$("iniciar").disabled=!c||e.corriendo;$("parar").disabled=!c||!e.corriendo;$("contesto").disabled=!c||!e.corriendo;$("saltar").disabled=!c||!e.corriendo;
+ pintaAj(e,j);
  if(j.en_cola&&j.en_cola.length)$("aviso").textContent="Enviando orden…";else if(!ocupado&&/Enviando/.test($("aviso").textContent))$("aviso").textContent=""}
+// ---------- Marki: qué leads trabaja y qué hace (v1.113.0) ----------
+const TIPO={"":"Todos","1":"Sellers","2":"Buyers"},HACE={sms:"Manda SMS",llamar:"Llama",ambos:"Llama y manda SMS"};let aj={tipo:"",hace:"sms"};
+function seg(id,v){document.querySelectorAll("#"+id+" button").forEach((b)=>b.classList.toggle("on",b.dataset.v===v))}
+function pintaAj(e,j){const a=e.ajustes||{};$("ajLeads").textContent=a.etapa?[a.etapa,a.tag,TIPO[a.tipo||""]].filter(Boolean).join(" · "):"—";
+ $("ajHace").textContent=j.ajustando?"Guardando…":(HACE[a.hace]||"—");$("ajCambiar").disabled=!j.conectado||!!e.corriendo;if(e.corriendo)$("ajForm").hidden=true}
+$("ajCambiar").onclick=()=>{const f=$("ajForm");if(!f.hidden){f.hidden=true;return}const a=(ultimo.ajustes)||{};const s=$("ajEtapa");s.textContent="";
+ const ops=[...new Set([a.etapa,...(ultimo.opciones||[])].filter(Boolean))];for(const x of ops){const o=el("option",null,x);o.value=x;s.append(o)}
+ const oo=el("option",null,"Otra etapa…");oo.value="+otra";s.append(oo);s.value=a.etapa||ops[0]||"";
+ $("ajTag").value=a.tag||"";aj={tipo:a.tipo||"",hace:a.hace||"sms"};seg("ajTipo",aj.tipo);seg("ajHaceSeg",aj.hace);f.hidden=false};
+$("ajEtapa").onchange=()=>{if($("ajEtapa").value!=="+otra")return;const e=(prompt("Escribe el nombre exacto de la etapa en Lofty:")||"").trim();if(!e){$("ajEtapa").selectedIndex=0;return}
+ const o=el("option",null,e);o.value=e;$("ajEtapa").prepend(o);$("ajEtapa").value=e};
+document.querySelectorAll("#ajTipo button").forEach((b)=>b.onclick=()=>{aj.tipo=b.dataset.v;seg("ajTipo",aj.tipo)});
+document.querySelectorAll("#ajHaceSeg button").forEach((b)=>b.onclick=()=>{aj.hace=b.dataset.v;seg("ajHaceSeg",aj.hace)});
+$("ajGuardar").onclick=async()=>{const b=$("ajGuardar");b.disabled=true;
+ try{await pedir("/ajustes",{etapa:$("ajEtapa").value,tag:$("ajTag").value.trim(),tipo:aj.tipo,hace:aj.hace});$("ajForm").hidden=true;$("aviso").textContent="Listo: Marki usa los ajustes nuevos.";if(navigator.vibrate)navigator.vibrate(30)}
+ catch(e){$("aviso").textContent=e.message}b.disabled=false;tic()};
 // ---------- Resi y Resi 2 ----------
 const borr={},mias={},vistos=new Set();let huella="",primera=true;
 const el=(t,cls,txt)=>{const e=document.createElement(t);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e};
@@ -451,18 +520,17 @@ function aviso(t){$("resiAviso").textContent=t||""}
 function moverEt(cuenta,c,e,b){if(!confirm("Mover a "+(c.nombre||"este cliente")+" de “"+(c.etapa||"?")+"” a “"+e+"” en Lofty?"))return;
  orden(cuenta,{tipo:"etapa",caso:c.id,etapa:e},b,"Moviendo la etapa… lo hace tu Mac y revisa que Lofty la cambió.")}
 async function orden(cuenta,o,b,txt){b.disabled=true;try{const j=await pedir("/resi/orden",{cuenta,...o});mias[j.id]=Date.now();aviso(txt);if(navigator.vibrate)navigator.vibrate(30)}catch(e){aviso(e.message);b.disabled=false}}
-function pintaResi(j){const cs=j.cuentas||{},rs=cs.rs||{},rc=cs.rc||{};const n=(rs.casos||[]).length+(rc.casos||[]).length;$("badge").textContent=n?String(n):"";
+function pintaResi(j){const cs=j.cuentas||{},rs=cs.rs||{},rc=cs.rc||{};const n1=(rs.casos||[]).length,n2=(rc.casos||[]).length;$("badge").textContent=n1?String(n1):"";$("badge2").textContent=n2?String(n2):"";
  for(const r of j.resultados||[])if(mias[r.id]){delete mias[r.id];aviso((r.ok?"✓ ":"✗ ")+r.msg)}
  let nuevos=0;for(const [k,d] of [["rs",rs],["rc",rc]])for(const c of d.casos||[]){const id=k+":"+c.id+":"+(c.conv||[]).length;if(!vistos.has(id)){vistos.add(id);nuevos++}}
  if(nuevos&&!primera&&navigator.vibrate)navigator.vibrate([60,60,60]);primera=false;
- if(tab!=="resi")return;
- const vivo=rs.conectado||rc.conectado;$("punto").className="punto "+(vivo?"on":"off");
- $("sub").textContent=vivo?(n?n+" por atender":"Nadie esperando respuesta"):"Resi no contesta: abre el Centro de Mando en tu Mac";
- const h=JSON.stringify([rs.conectado,rc.conectado,rs.casos,rc.casos,rs.etapas,rc.etapas]);const enfocado=document.activeElement&&["TEXTAREA","SELECT"].includes(document.activeElement.tagName);
+ if(tab==="marki")return;
+ const k=tab==="resi2"?"rc":"rs",d=k==="rc"?rc:rs,n=(d.casos||[]).length,quien=k==="rc"?"Resi 2":"Resi";$("punto").className="punto "+(d.conectado?"on":"off");
+ $("sub").textContent=d.conectado?(k==="rc"?"Texi 2 · cuenta de Mark · ":"Texi y Compri · cuenta de Daniel · ")+(n?n+" por atender":"nadie esperando"):quien+" no contesta: abre el Centro de Mando en tu Mac";
+ const h=JSON.stringify([k,d.conectado,d.casos,d.etapas]);const enfocado=document.activeElement&&["TEXTAREA","SELECT"].includes(document.activeElement.tagName);
  if(h===huella||enfocado)return;huella=h;const L=$("resiLista");L.textContent="";
- for(const [k,nombre,d] of [["rs","Resi · Texi y Compri",rs],["rc","Resi 2 · Texi 2",rc]]){L.append(el("div","cta",nombre+(d.conectado?"":" · sin conexión")));
-  if(!(d.casos||[]).length){L.append(el("div","vacio",d.conectado?"Nadie esperando respuesta.":"Abre el Centro de Mando en tu Mac."));continue}
-  for(const c of d.casos)L.append(caso(k,c,d.etapas))}}
+ if(!n){L.append(el("div","card vacio",d.conectado?"Nadie esperando respuesta.":"Abre el Centro de Mando en tu Mac."));return}
+ for(const c of d.casos)L.append(caso(k,c,d.etapas))}
 async function tic(){if(!clave)return;try{if(tab==="marki")pinta(await pedir("/estado"));pintaResi(await pedir("/resi"))}catch(e){$("punto").className="punto off";$("sub").textContent=e.message}}
 async function ordenM(o,txt){if(ocupado)return;ocupado=true;$("aviso").textContent="Enviando orden…";try{await pedir("/orden",{orden:o});$("aviso").textContent=txt;if(navigator.vibrate)navigator.vibrate(30)}catch(e){$("aviso").textContent=e.message}
  setTimeout(()=>{ocupado=false;tic()},900)}
@@ -530,7 +598,7 @@ def hacer_manejador(control):
             ruta = self.path.split("?")[0].rstrip("/")
             try:
                 n = int(self.headers.get("Content-Length") or 0)
-                if n < 0 or n > (4000 if ruta == "/resi/orden" else 200):
+                if n < 0 or n > (4000 if ruta == "/resi/orden" else 600 if ruta == "/ajustes" else 200):
                     return self._responde(413, {"error": "muy largo"})
                 j = json.loads(self.rfile.read(n).decode("utf-8") or "{}")
                 if not isinstance(j, dict):
@@ -543,6 +611,11 @@ def hacer_manejador(control):
                 if not self._con_clave(ip):
                     return
                 return self._responde(200, {"ok": True}) if control.ordenar(j.get("orden")) else self._responde(400, {"error": "orden desconocida"})
+            if ruta == "/ajustes":
+                if not self._con_clave(ip):
+                    return
+                err = control.ajustar(j)
+                return self._responde(400, {"error": err}) if err else self._responde(200, {"ok": True})
             if ruta == "/resi/orden":
                 if not self._con_clave(ip):
                     return

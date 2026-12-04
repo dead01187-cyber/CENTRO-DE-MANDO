@@ -110,7 +110,7 @@ class ControlTest(Base):
         self.assertEqual(self.pedir("POST", "/control/latido", {"estado": estado})[2]["ordenes"], [], "ya se entregó")
         v = self.cel("GET", "/estado", clave=clave)[1]
         self.assertTrue(v["conectado"]); self.assertEqual(v["estado"]["nombre"], "Sergio Alvarez"); self.assertEqual(v["estado"]["sms"], 2)
-        self.assertEqual(sorted(v["estado"]), sorted(["corriendo", "doSms", "nombre", "estado", "filtro", "hechos", "sms", "llamadas", "contestaron", "errores", "pendientes"]),
+        self.assertEqual(sorted(v["estado"]), sorted(["corriendo", "doSms", "nombre", "estado", "filtro", "hechos", "sms", "llamadas", "contestaron", "errores", "pendientes", "ajustes", "opciones"]),
                          "ni teléfono, ni domicilio, ni llaves salen al celular")
 
     def test_desconectar_cambia_la_llave_y_sin_latido_dice_sin_conexion(self):
@@ -192,6 +192,26 @@ class ControlTest(Base):
         self.assertEqual(ok({"cuenta": "rs", "tipo": "etapa", "caso": "99", "etapa": "Hot"}), 400, "solo clientes que están por atender")
         j = self.pedir("POST", "/control/resi", {"cuenta": "rs", "casos": []})[2]
         self.assertEqual([(o["tipo"], o["etapa"]) for o in j["ordenes"]], [("etapa", "Hot"), ("etapa", "Una que escribí")])
+
+    def test_marki_ajustes_desde_el_celular_que_leads_y_que_hace(self):
+        clave = self.emparejado()
+        estado = {"corriendo": False, "ajustes": {"etapa": "Cold 12 Month +", "tag": "Contact verified", "tipo": "", "hace": "sms"},
+                  "opciones": ["Hot", "Warm", "<x>", 5]}
+        self.pedir("POST", "/control/latido", {"estado": estado})
+        v = self.cel("GET", "/estado", clave=clave)[1]
+        self.assertEqual(v["estado"]["ajustes"]["etapa"], "Cold 12 Month +"); self.assertEqual(v["estado"]["opciones"], ["Hot", "Warm"])
+        ok = lambda a: self.cel("POST", "/ajustes", a, clave=clave)[0]
+        for malo in [{"etapa": "", "tipo": "", "hace": "sms"}, {"etapa": "Hot", "tipo": "3", "hace": "sms"}, {"etapa": "Hot", "tipo": "", "hace": "borrar"},
+                     {"etapa": "Hot; rm", "tipo": "", "hace": "sms"}, {"etapa": "Hot", "tag": "<b>", "tipo": "", "hace": "sms"}]:
+            self.assertEqual(ok(malo), 400, malo)
+        self.assertEqual(self.cel("POST", "/ajustes", {"etapa": "Hot", "tipo": "1", "hace": "ambos"})[0], 401, "sin llave no")
+        self.assertEqual(ok({"etapa": "Warm", "tag": "", "tipo": "2", "hace": "ambos"}), 200)
+        self.assertTrue(self.cel("GET", "/estado", clave=clave)[1]["ajustando"])
+        j = self.pedir("POST", "/control/latido", {"estado": estado})[2]
+        self.assertEqual(j["ajustes"], {"etapa": "Warm", "tag": "", "tipo": "2", "hace": "ambos"})
+        self.assertNotIn("ajustes", self.pedir("POST", "/control/latido", {"estado": estado})[2], "se entrega una vez")
+        self.pedir("POST", "/control/latido", {"estado": {**estado, "corriendo": True}})
+        self.assertEqual(ok({"etapa": "Hot", "tipo": "", "hace": "sms"}), 400, "con Marki trabajando no se cambia")
 
     def test_la_pagina_lleva_candado_de_contenido(self):
         self.ctl.prender(0)
