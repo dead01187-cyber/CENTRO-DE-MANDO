@@ -331,6 +331,47 @@ async function duenoDe(id) {
   return d;
 }
 
+// v1.114.0: cómo va la lectura de Lofty (se ve en el celular): cuándo revisó y si falló
+const lectura = { t: 0, error: "" };
+almacen.get("rsUltimo").then((x) => { if (!lectura.t) lectura.t = x.rsUltimo || 0; }).catch(() => {});
+function infoCelular() {
+  const desde = Date.now() - D, ult = Object.values(casos).filter((c) => (c.ultimoT || 0) > desde);
+  const baja = (c) => c.bajaPermanente || SIN_RESPUESTA.has(c.categoria) || c.estado === "descartado";
+  const i = { revisado: lectura.t, error: lectura.error, entraron: ult.length, atender: 0, bajas: 0, contestados: 0, otros: 0 };
+  for (const c of ult) { if (baja(c)) i.bajas++; else if (c.estado === "respondido") i.contestados++; else if (["abierto", "atender"].includes(c.estado)) i.atender++; else i.otros++; }
+  return i;
+}
+
+// v1.114.0: "Probar cuenta": de quién es la llave y cuántos SMS entraron en 7 días (y qué tiene Resi de ellos)
+async function probarCuenta() {
+  $("probar").disabled = true;
+  try {
+    const fin = Date.now(), ini = fin - 7 * D, rows = [];
+    let cursor = "", p = 0;
+    do {
+      const d = await api(`/v2.0/communication/agent?type=TEXT&startTime=${Math.floor(ini)}&endTime=${Math.floor(fin)}&limit=1000` + (cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""));
+      rows.push(...filas(d)); cursor = d.nextCursor || ""; p++;
+    } while (cursor && p < 10);
+    const sms = rows.filter((x) => !x.eventType || /text/i.test(String(x.eventType)));
+    const ins = sms.filter(entra), personas = [...new Set(ins.map((x) => String(x.leadId)).filter(Boolean))];
+    let quien = "";
+    try {
+      const ids = new Set(sms.map((x) => String(x.agentId || "")).filter(Boolean));
+      const dm = await api("/v1.0/members"), m = filas(dm).length ? filas(dm) : dm.members || [];
+      const yo = m.find((u) => [u.userId, u.memberUserId, u.agentId, u.id].some((v) => v != null && ids.has(String(v))));
+      if (yo) quien = `${yo.firstName || ""} ${yo.lastName || ""}`.trim();
+    } catch (e) { /* el nombre es opcional */ }
+    const tiene = personas.map((id) => casos[id]).filter(Boolean);
+    const cuenta = (f) => tiene.filter(f).length;
+    decir(`Llave de ${CTA.nombre}${quien ? ` = cuenta de ${quien}` : ""}. En 7 días: ${sms.length - ins.length} SMS salieron y ${ins.length} entraron de ${personas.length} cliente(s). ` +
+      `${NOMBRE} tiene ${tiene.length} de ellos: ${cuenta((c) => ["abierto", "atender"].includes(c.estado) && !c.bajaPermanente)} por atender, ` +
+      `${cuenta((c) => c.bajaPermanente || SIN_RESPUESTA.has(c.categoria) || c.estado === "descartado")} bajas, ${cuenta((c) => c.estado === "respondido")} ya contestados.` +
+      (personas.length > tiene.length ? ` Faltan ${personas.length - tiene.length}: dale "Revisar respuestas de SMS".` : ""), ins.length ? "" : "error");
+  } catch (e) {
+    decir(e.sinKey ? e.message : `No pude leer la cuenta con la llave de ${CTA.nombre}: ${e.message}. Revisa la API key en ${CTA.nombre}.`, "error");
+  } finally { $("probar").disabled = false; }
+}
+
 async function revisar(aMano) {
   if (corriendo) return;
   corriendo = true; $("run").disabled = true;
@@ -346,6 +387,10 @@ async function revisar(aMano) {
       // Plan B: revisar uno por uno los leads a los que Texi les escribió en las últimas 2 semanas
       via = "texi";
       ids = Object.entries(txEnviados).filter(([, v]) => ahora - (v.t || 0) < 14 * D).map(([k]) => k);
+      // v1.114.0: si Marki manda SMS con la llave de esta misma cuenta (ej. Mark → Resi 2), también se revisan los que textéo Marki
+      const crudo = await chrome.storage.local.get(["smsRegistro", "alCfg", CTA.llave]);
+      if (crudo.alCfg && crudo.alCfg.apiKey && crudo.alCfg.apiKey === crudo[CTA.llave])
+        for (const e of crudo.smsRegistro || []) if (e.fuente === "Marki" && e.estado === "enviado" && e.leadId != null && ahora - (e.t || 0) < 14 * D && !ids.includes(String(e.leadId))) ids.push(String(e.leadId));
     }
     // Casos abiertos: también se releen (para ver si ya les contestaste o volvieron a escribir)
     for (const [k, c] of Object.entries(casos)) if (!["descartado"].includes(c.estado) && ahora - (c.t || 0) < 30 * D && !ids.includes(k)) ids.push(k);
@@ -423,6 +468,7 @@ async function revisar(aMano) {
       casos[id] = c;
     }
     await almacen.set({ rsUltimo: ahora, rsVistos: [...vistos].slice(-5000) });
+    lectura.t = ahora; lectura.error = "";
     // De qué número contestó: primero los nuevos, luego los que ya estaban sin ese dato
     const faltan = Object.values(casos).filter((c) => c.estado !== "descartado" && (c.conv || []).some((m) => m.dir === "in") &&
       c.telRespId !== ((c.conv || []).filter((m) => m.dir === "in").map((m) => m.id).pop())).sort((a, b) => (b.ultimoT || 0) - (a.ultimoT || 0)).map((c) => c.leadId);
@@ -447,6 +493,7 @@ async function revisar(aMano) {
     window.robot && robot.set(ab.length ? "ayuda" : "feliz", ab.length ? `${ab.length} respuesta(s) por atender` : "Todo al día");
   } catch (e) {
     decir(e.sinKey ? e.message : `No pude leer las respuestas: ${e.message}`, "error");
+    lectura.error = String(e.sinKey ? e.message : `No pude leer Lofty: ${e.message}`).slice(0, 120);
     window.robot && robot.set("error", "No pude leer Lofty");
   } finally { corriendo = false; $("run").disabled = false; resumen(); quitarLimpiados(); }
 }
@@ -789,6 +836,7 @@ function programar() {
 }
 setInterval(vigilar, 5 * 60e3);
 $("run").onclick = () => revisar(true);
+$("probar").onclick = () => probarCuenta();
 // ---------- Fase 2: acciones que se pueden pedir por el bus de tareas (registro.js) ----------
 window.Tareas && Tareas.atender("revisar", async () => {
   await Tareas.esperarLibre(() => corriendo);
@@ -848,7 +896,7 @@ chrome.storage.onChanged.addListener((ch0, area) => { const ch = cambiosMios(ch0
         ajustar(true);
       }
       const salen = resultados; resultados = [];
-      const j = await PuenteCliente.pedir("/control/resi", { method: "POST", body: { cuenta: YO, casos: paraCelular(), resultados: salen, etapas: etapasConocidas() } });
+      const j = await PuenteCliente.pedir("/control/resi", { method: "POST", body: { cuenta: YO, casos: paraCelular(), resultados: salen, etapas: etapasConocidas(), info: infoCelular() } });
       if (!j) { resultados = [...salen, ...resultados].slice(-20); return ajustar(false); }
       ajustar(!!j.activo);
       for (const o of j.ordenes || []) { // una por una, a ritmo humano (la política de SMS decide si toca esperar)
