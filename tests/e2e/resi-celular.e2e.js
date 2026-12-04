@@ -20,8 +20,9 @@ const caso = (leadId, nombre, extra = {}) => ({ leadId, nombre, apellido: "Test"
 
 test("Resi en el celular: ve a quién contestar (sin números completos), contesta con las reglas de la Mac y cierra", { skip: !PY && "no hay python3" }, async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "resi-cel-")), home = path.join(tmp, "navi"); fs.mkdirSync(home);
-  const amb = await abrir({ permitir: ["http://127.0.0.1:8765/"], storage: { txKey: "llave-texi", t2Key: "llave-texi2", resiCuentasV110: { t: 1 },
-    rsCasos: { "501": caso("501", "Ana"), "502": caso("502", "Beto"), "503": caso("503", "Caro", { estado: "respondido" }) },
+  const leadL = (leadId, stage) => ({ leadId, firstName: "X", lastName: "Test", stage, leadTypes: [1], phones: ["9495550123"] });
+  const amb = await abrir({ permitir: ["http://127.0.0.1:8765/"], leads: [leadL(501, "Cold"), leadL(502, "Warm")], storage: { txKey: "llave-texi", t2Key: "llave-texi2", resiCuentasV110: { t: 1 },
+    rsCasos: { "501": caso("501", "Ana"), "502": caso("502", "Beto", { etapa: "Warm", etapaSugerida: "Hot" }), "503": caso("503", "Caro", { estado: "respondido" }) },
     rcCasos: { "601": caso("601", "Dani", { tels: ["7145550789"] }) } } });
   fs.writeFileSync(path.join(home, "config.json"), JSON.stringify({ extension_id: amb.id, cdp_url: "http://127.0.0.1:9", llavero: "archivo" }));
   const puente = spawn(PY, [path.join(RAIZ, "puente", "puente.py")], { env: { ...process.env, NAVI_HOME: home, NAVI_SIN_LOG: "1", NAVI_CONTROL_PUERTO: PUERTO }, stdio: "ignore" });
@@ -56,7 +57,7 @@ test("Resi en el celular: ve a quién contestar (sin números completos), contes
 
     // Contestar a Ana al segundo número, desde el celular → lo manda Resi en la Mac (Lofty falso)
     const ana = tel.locator(".caso", { hasText: "Ana Test" });
-    await ana.locator("select").selectOption("1");
+    await ana.locator("select.tel").selectOption("1");
     await ana.locator("textarea").fill("Hi {nombre}! Happy to send you a free home value report.");
     await ana.locator("button.mandar").click();
     await esperar(() => amb.lofty.estado.sms.length === 1, 30000);
@@ -67,6 +68,18 @@ test("Resi en el celular: ve a quién contestar (sin números completos), contes
     assert.equal((await amb.leer("rsCasos")).rsCasos["501"].estado, "respondido");
     await rs.waitForFunction(() => /Desde el celular/.test(document.body.textContent), null, { timeout: 10000 });
 
+    // Mover la etapa de Beto desde el celular: botón de la etapa sugerida (con confirmación) → la Mac la cambia en Lofty y lo revisa
+    const beto = tel.locator(".caso", { hasText: "Beto Test" });
+    assert.match(await beto.textContent(), /Etapa en Lofty: Warm/);
+    const opciones = await beto.locator("select.mover option").allTextContents();
+    assert.ok(opciones.includes("Hot") && opciones.includes("No Active Plans") && opciones.includes("Otra etapa…") && !opciones.includes("Warm"), opciones.join(","));
+    await beto.locator("button.sug").click();
+    await esperar(() => amb.lofty.estado.cambios.some((x) => x.leadId === "502" && x.body.stage === "Hot"), 30000);
+    await tel.waitForFunction(() => /✓ Listo: Beto Test quedó en “Hot”/.test(document.getElementById("resiAviso").textContent), null, { timeout: 20000 });
+    const b2 = (await amb.leer("rsCasos")).rsCasos["502"];
+    assert.equal(b2.etapa, "Hot"); assert.equal(b2.etapaSugerida, "");
+    await esperar(() => amb.lofty.estado.notas.some((n) => /stage moved from "Warm" to "Hot" from the phone/.test(n.content)), 10000);
+    await tel.waitForFunction(() => /Etapa en Lofty: Hot/.test(document.getElementById("resiLista").textContent), null, { timeout: 20000 });
     // "Ya lo atendí" en Resi 2 → Dani pasa a Cerrados, sin SMS
     await tel.waitForFunction(() => !/Ana Test/.test(document.getElementById("resiLista").textContent), null, { timeout: 20000 });
     await tel.locator(".caso", { hasText: "Dani Test" }).locator("button.cerrar").click();

@@ -177,6 +177,22 @@ class ControlTest(Base):
         self.assertFalse((self.home / "control.json").read_text().count("Ana"), "nunca se escriben en disco")
         self.assertEqual(self.pedir("POST", "/control/resi", {"cuenta": "nada", "casos": []})[2], {"error": "cuenta desconocida"})
 
+    def test_resi_mover_etapa_desde_el_celular(self):
+        clave = self.emparejado()
+        self.pedir("POST", "/control/resi", {"cuenta": "rs", "casos": [self.caso("88", etapa="Warm", etapaSugerida="x", sugerida="Hot")],
+                                              "etapas": ["Hot", "Warm", "Hot", "  No   Active Plans ", "<script>", "x" * 41, 7]})
+        v = self.cel("GET", "/resi", clave=clave)[1]["cuentas"]["rs"]
+        self.assertEqual(v["etapas"], ["Hot", "Warm", "No Active Plans"], "sin repetidas, sin cosas raras ni demasiado largas")
+        self.assertEqual(v["casos"][0]["sugerida"], "Hot")
+        ok = lambda o: self.cel("POST", "/resi/orden", o, clave=clave)[0]
+        self.assertEqual(ok({"cuenta": "rs", "tipo": "etapa", "caso": "88", "etapa": "Hot"}), 200)
+        self.assertEqual(ok({"cuenta": "rs", "tipo": "etapa", "caso": "88", "etapa": "Una que escribí"}), 200, "también una etapa escrita a mano")
+        for mala in ["", "   ", "x" * 41, "Hot; DROP", "<b>Hot</b>", None]:
+            self.assertEqual(ok({"cuenta": "rs", "tipo": "etapa", "caso": "88", "etapa": mala}), 400, mala)
+        self.assertEqual(ok({"cuenta": "rs", "tipo": "etapa", "caso": "99", "etapa": "Hot"}), 400, "solo clientes que están por atender")
+        j = self.pedir("POST", "/control/resi", {"cuenta": "rs", "casos": []})[2]
+        self.assertEqual([(o["tipo"], o["etapa"]) for o in j["ordenes"]], [("etapa", "Hot"), ("etapa", "Una que escribí")])
+
     def test_la_pagina_lleva_candado_de_contenido(self):
         self.ctl.prender(0)
         c = http.client.HTTPConnection("127.0.0.1", self.ctl.puerto(), timeout=10)
