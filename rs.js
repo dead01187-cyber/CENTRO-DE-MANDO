@@ -477,7 +477,7 @@ async function revisar(aMano) {
     await guardarCasos();
     await contestarSolos(); // Fase Anna 2: solo si apagaste "aprobar cada respuesta"
     pintar();
-    const ab = Object.values(casos).filter((c) => c.estado === "abierto" || c.estado === "atender");
+    const ab = Object.values(casos).filter((c) => (c.estado === "abierto" || c.estado === "atender") && !SIN_RESPUESTA.has(c.categoria)); // v1.115.0: sin contar bajas (igual que el cuadro "por atender")
     const txt = nuevos ? `Encontré ${nuevos} respuesta(s) nueva(s)${avisar.length ? `: ${avisar.length} interesado(s) o con pregunta` : ""}. Tienes ${ab.length} por atender.` : (aMano ? `Sin respuestas nuevas. Tienes ${ab.length} por atender.` : "");
     if (txt) decir(txt);
     const calientes = avisar.filter((c) => c.categoria === "caliente"), sensibles = avisar.filter((c) => c.categoria === "sensible");
