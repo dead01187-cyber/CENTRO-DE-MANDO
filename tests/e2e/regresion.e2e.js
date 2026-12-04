@@ -445,3 +445,39 @@ test("Marki: el filtro 'Tipo de lead' trabaja solo Buyer o solo Seller (pasando 
     assert.deepEqual(amb.errores, []);
   } finally { await amb.cerrar(); }
 });
+
+test("Cuenta de Mark (v1.113.0): Texi 2 manda con la llave de Mark, el cliente contesta en esa cuenta y Resi 2 lo recibe; Resi (Daniel) no lo ve", async () => {
+  const gmt = (t) => new Date(t).toISOString();
+  const amb = await abrir({ leads: [lead(801, "9495550801"), lead(802, "9495550802")], horaCA: "2026-01-15T10:00",
+    cuentas: { "llave-mark": ["801"], "llave-daniel": ["802"] }, // dos cuentas de Lofty separadas
+    storage: { txKey: "llave-daniel", t2Key: "llave-mark", t2Plantillas: [{ id: "p1", nombre: "Prueba", texto: "Hi {nombre}, it's Mark." }], t2Config: { plantilla: "p1" },
+      rsConfig: { auto: false }, rcConfig: { auto: false }, resiCuentasV110: { t: 1 } } });
+  try {
+    // 1) Texi 2 manda con la cuenta de Mark: solo ve (y le escribe) al lead de Mark
+    const fin = await texiMandar(amb, "t2.html");
+    assert.deepEqual(amb.lofty.estado.sms.map((x) => x.phoneNumber), ["9495550801"], fin);
+    assert.ok(amb.lofty.estado.llamadas.filter((l) => /sms\/send/.test(l.ruta)).every((l) => l.llave === "llave-mark"), "el SMS sale de la cuenta de Mark");
+    // 2) Los clientes contestan: uno en la cuenta de Mark, otro en la de Daniel
+    const ahora = Date.now();
+    amb.lofty.estado.textos["801"] = [{ id: 1, direction: "Outbound", textType: "Manual", textTime: gmt(ahora - 3600e3), textContent: "Hi Lead801, it's Mark." },
+      { id: 2, direction: "Inbound", textTime: gmt(ahora - 60e3), textContent: "Yes, I'm thinking about selling. What's it worth?" }];
+    amb.lofty.estado.textos["802"] = [{ id: 3, direction: "Inbound", textTime: gmt(ahora - 120e3), textContent: "Who is this?" }];
+    // 3) Resi 2 revisa con la llave de Mark y recibe la respuesta
+    amb.lofty.estado.llamadas.length = 0;
+    const rc = await amb.pagina("rc.html"); await rc.waitForTimeout(1200);
+    await rc.click("#run");
+    await rc.waitForFunction(() => !document.getElementById("run").disabled, null, { timeout: 30000 });
+    const { rcCasos = {} } = await amb.leer("rcCasos");
+    assert.deepEqual(Object.keys(rcCasos), ["801"], "Resi 2 recibe solo lo de la cuenta de Mark");
+    assert.match(rcCasos["801"].ultimo, /thinking about selling/);
+    assert.ok(rcCasos["801"].texi, "sabe que fue respuesta a un SMS de Texi 2");
+    assert.ok(amb.lofty.estado.llamadas.length && amb.lofty.estado.llamadas.every((l) => l.llave === "llave-mark"), "Resi 2 solo usa la cuenta de Mark: " + JSON.stringify(amb.lofty.estado.llamadas.filter((l) => l.llave !== "llave-mark").map((l) => [l.metodo, l.ruta, l.llave])));
+    // 4) Resi (cuenta de Daniel) ve lo suyo y no lo de Mark
+    const rs = await amb.pagina("rs.html"); await rs.waitForTimeout(1200);
+    await rs.click("#run");
+    await rs.waitForFunction(() => !document.getElementById("run").disabled, null, { timeout: 30000 });
+    const { rsCasos = {} } = await amb.leer("rsCasos");
+    assert.ok(rsCasos["802"] && !rsCasos["801"], Object.keys(rsCasos).join(","));
+    assert.deepEqual(amb.errores, []);
+  } finally { await amb.cerrar(); }
+});

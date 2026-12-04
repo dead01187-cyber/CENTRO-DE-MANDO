@@ -43,13 +43,29 @@ test("Resi en el celular: ve a quién contestar (sin números completos), contes
     await tel.goto(`http://127.0.0.1:${PUERTO}/`);
     await tel.fill("#cod", codigo); await tel.click("#conectar");
     await tel.waitForSelector("#tabs:not([hidden])", { timeout: 15000 });
+    // v1.113.0: Marki dice qué leads trabaja y qué hace; desde el celular se cambia (con Marki parada)
+    await tel.waitForFunction(() => /Cold 12 Month \+ · Contact verified · Todos/.test(document.getElementById("ajLeads").textContent), null, { timeout: 15000 });
+    assert.equal(await tel.textContent("#ajHace"), "Manda SMS");
+    await tel.click("#ajCambiar");
+    assert.ok((await tel.locator("#ajEtapa option").allTextContents()).includes("Hot 1-3 Months"));
+    await tel.selectOption("#ajEtapa", "Hot 1-3 Months"); await tel.fill("#ajTag", "");
+    await tel.click('#ajTipo button[data-v="1"]'); await tel.click('#ajHaceSeg button[data-v="ambos"]'); await tel.click("#ajGuardar");
+    await esperar(async () => { const c = (await amb.leer("alCfg")).alCfg || {}; return c.filterStage === "Hot 1-3 Months" && c.filterTag === "" && c.filterTipo === "1" && c.doCalls && c.doSms; }, 20000);
+    await tel.waitForFunction(() => document.getElementById("ajLeads").textContent === "Hot 1-3 Months · Sellers" && document.getElementById("ajHace").textContent === "Llama y manda SMS", null, { timeout: 15000 });
+    assert.equal(await al.inputValue("#filterStage"), "Hot 1-3 Months");
+
+    // Pestañas: Marki · Resi · Resi 2. Cada Resi en su pestaña con su cuenta (Caro ya estaba respondida: no sale)
+    assert.deepEqual(await tel.locator("#tabs button").evaluateAll((b) => b.map((x) => x.dataset.t)), ["marki", "resi", "resi2"]);
+    await tel.waitForFunction(() => document.getElementById("badge").textContent === "2" && document.getElementById("badge2").textContent === "1", null, { timeout: 30000 });
+    await tel.click('#tabs button[data-t="resi2"]');
+    await tel.waitForFunction(() => document.querySelectorAll("#resiLista .caso").length === 1 && /Dani Test/.test(document.getElementById("resiLista").textContent), null, { timeout: 15000 });
+    assert.match(await tel.textContent("#sub"), /Texi 2 · cuenta de Mark/);
     await tel.click('#tabs button[data-t="resi"]');
-    // Resi y Resi 2 suben sus casos "por atender" (Caro ya estaba respondida: no sale)
-    await tel.waitForFunction(() => document.querySelectorAll("#resiLista .caso").length === 3, null, { timeout: 30000 });
+    await tel.waitForFunction(() => document.querySelectorAll("#resiLista .caso").length === 2, null, { timeout: 15000 });
     const txt = await tel.textContent("#resiLista");
-    assert.match(txt, /Ana Test/); assert.match(txt, /Beto Test/); assert.match(txt, /Dani Test/); assert.doesNotMatch(txt, /Caro/);
+    assert.match(txt, /Ana Test/); assert.match(txt, /Beto Test/); assert.doesNotMatch(txt, /Dani Test/); assert.doesNotMatch(txt, /Caro/);
     assert.match(txt, /Yes, how much is my home worth\?/);
-    assert.equal(await tel.textContent("#badge"), "3");
+    assert.match(await tel.textContent("#sub"), /Texi y Compri · cuenta de Daniel/);
     const clave = await tel.evaluate(() => localStorage.getItem("markiClave"));
     const visto = JSON.stringify(await (await fetch(`http://127.0.0.1:${PUERTO}/resi`, { headers: { "X-Control": clave } })).json());
     for (const s of ["9495550123", "7145550456", "7145550789", "Fairmeade", "llave-texi"]) assert.ok(!visto.includes(s), "no sale al celular: " + s);
@@ -82,9 +98,10 @@ test("Resi en el celular: ve a quién contestar (sin números completos), contes
     await tel.waitForFunction(() => /Etapa en Lofty: Hot/.test(document.getElementById("resiLista").textContent), null, { timeout: 20000 });
     // "Ya lo atendí" en Resi 2 → Dani pasa a Cerrados, sin SMS
     await tel.waitForFunction(() => !/Ana Test/.test(document.getElementById("resiLista").textContent), null, { timeout: 20000 });
+    await tel.click('#tabs button[data-t="resi2"]');
     await tel.locator(".caso", { hasText: "Dani Test" }).locator("button.cerrar").click();
     await esperar(async () => (await amb.leer("rcCasos")).rcCasos["601"].estado === "descartado", 30000);
-    await tel.waitForFunction(() => document.querySelectorAll("#resiLista .caso").length === 1, null, { timeout: 20000 });
+    await tel.waitForFunction(() => document.querySelectorAll("#resiLista .caso").length === 0 && document.getElementById("badge2").textContent === "", null, { timeout: 20000 });
     assert.equal(amb.lofty.estado.sms.length, 1, "cerrar no manda nada");
 
     // Un caso que ya no está por atender: el puente no acepta la orden
