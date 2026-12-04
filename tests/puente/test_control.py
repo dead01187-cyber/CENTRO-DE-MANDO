@@ -213,6 +213,16 @@ class ControlTest(Base):
         self.pedir("POST", "/control/latido", {"estado": {**estado, "corriendo": True}})
         self.assertEqual(ok({"etapa": "Hot", "tipo": "", "hace": "sms"}), 400, "con Marki trabajando no se cambia")
 
+    def test_resi_info_de_lectura_solo_numeros_y_error_corto(self):
+        clave = self.emparejado()
+        info = {"revisado": 1700000000000, "error": "Lofty respondió 401\n" + "x" * 300, "entraron": "5", "atender": 1, "bajas": -3, "contestados": 2,
+                "otros": "a", "nombre": "Sergio", "tel": "6266653939"}
+        self.pedir("POST", "/control/resi", {"cuenta": "rc", "casos": [], "info": info})
+        v = self.cel("GET", "/resi", clave=clave)[1]["cuentas"]["rc"]["info"]
+        self.assertEqual(sorted(v), sorted(["revisado", "error", "entraron", "atender", "bajas", "contestados", "otros"]), "ni nombres ni teléfonos")
+        self.assertEqual((v["entraron"], v["atender"], v["bajas"], v["otros"]), (5, 1, 0, 0))
+        self.assertLessEqual(len(v["error"]), 120); self.assertNotIn("\n", v["error"])
+
     def test_la_pagina_lleva_candado_de_contenido(self):
         self.ctl.prender(0)
         c = http.client.HTTPConnection("127.0.0.1", self.ctl.puerto(), timeout=10)

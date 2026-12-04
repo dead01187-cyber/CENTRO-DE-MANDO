@@ -831,7 +831,7 @@ def hacer_manejador(puente):
                     return self._json(200, puente.control.latido(self._cuerpo().get("estado") or {}))
                 if ruta == "/control/resi":  # Resi / Resi 2 suben sus casos "por atender" y recogen las órdenes del celular
                     b = self._cuerpo(maximo=1024 * 1024)  # 60 pláticas cortas caben de sobra
-                    return self._json(200, puente.control.resi_latido(b.get("cuenta"), b.get("casos") or [], b.get("resultados") or [], b.get("etapas") or []))
+                    return self._json(200, puente.control.resi_latido(b.get("cuenta"), b.get("casos") or [], b.get("resultados") or [], b.get("etapas") or [], b.get("info") or {}))
                 if ruta == "/turno":
                     j = self._cuerpo()
                     return self._json(200, {"esperar_ms": puente.arbitro.turno(j.get("cuenta"), j.get("minimo_ms") or 0)})

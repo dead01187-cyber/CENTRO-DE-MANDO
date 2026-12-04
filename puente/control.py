@@ -112,6 +112,15 @@ def nombre_etapa(v):
     return t
 
 
+def limpiar_info(i):
+    """Cómo le va a Resi leyendo Lofty (v1.114.0): solo números, una hora y un error corto. Nada de nombres ni teléfonos."""
+    i = i if isinstance(i, dict) else {}
+    out = {"revisado": _entero(i.get("revisado")), "error": " ".join(_texto(i.get("error"), 120).split())}
+    for k in ("entraron", "atender", "bajas", "contestados", "otros"):
+        out[k] = min(_entero(i.get(k)), 100000)
+    return out
+
+
 def limpiar_etapas(lista):
     salen = []
     for e in (lista if isinstance(lista, list) else [])[:40]:
@@ -328,7 +337,7 @@ class Control:
         self.resi_cola = {k: [] for k in CUENTAS_RESI}
         self.resi_res = []   # cómo salieron las órdenes: [{id, ok, msg, t}]
 
-    def resi_latido(self, cuenta, casos, resultados=None, etapas=None):
+    def resi_latido(self, cuenta, casos, resultados=None, etapas=None, info=None):
         """Lo llama la extensión (Resi / Resi 2) cada pocos segundos: sube sus casos y recoge las órdenes del celular."""
         if cuenta not in CUENTAS_RESI:
             return {"error": "cuenta desconocida"}
@@ -336,7 +345,7 @@ class Control:
             return {"activo": False, "ordenes": []}
         limpios = [x for x in (limpiar_caso(c) for c in (casos or [])[:MAX_CASOS]) if x]
         with self.candado:
-            self.resi[cuenta] = {"t": self.reloj(), "casos": limpios, "etapas": limpiar_etapas(etapas)}
+            self.resi[cuenta] = {"t": self.reloj(), "casos": limpios, "etapas": limpiar_etapas(etapas), "info": limpiar_info(info)}
             for r in (resultados or [])[:20]:
                 if isinstance(r, dict) and r.get("id"):
                     self.resi_res.append({"id": _texto(r.get("id"), 20), "ok": bool(r.get("ok")), "msg": _texto(r.get("msg"), 200), "t": self.reloj()})
@@ -350,7 +359,8 @@ class Control:
         for k in CUENTAS_RESI:
             d = self.resi[k]
             vivo = bool(d["t"]) and ahora - d["t"] < VIEJO_SEG
-            cuentas[k] = {"conectado": vivo, "casos": d["casos"] if vivo else [], "etapas": d.get("etapas", []) if vivo else [], "en_cola": len(self.resi_cola[k])}
+            cuentas[k] = {"conectado": vivo, "casos": d["casos"] if vivo else [], "etapas": d.get("etapas", []) if vivo else [],
+                          "info": d.get("info", {}) if vivo else {}, "en_cola": len(self.resi_cola[k])}
         return {"cuentas": cuentas, "resultados": [r for r in self.resi_res if ahora - r["t"] < 600]}
 
     def resi_ordenar(self, j):
@@ -440,6 +450,7 @@ select{width:100%;margin-top:8px;font:inherit;font-size:16px;padding:11px 14px;b
 .seg button{padding:8px 4px;font-size:14px;border-radius:11px;background:transparent;border:0;box-shadow:none;color:var(--texto);-webkit-backdrop-filter:none;backdrop-filter:none}.seg button.on{background:#fff;box-shadow:0 2px 6px rgba(0,0,0,.12)}
 .aj input.tag{font-size:16px;font-weight:400;letter-spacing:0;text-align:left;padding:11px 14px;border-radius:16px;margin-top:8px}
 .aj .guardar{width:100%;margin-top:10px;padding:12px;font-size:15px;border-radius:999px;background:linear-gradient(180deg,#3d9bff,#0a84ff)}
+.info{margin:14px 6px 0;font-size:13px;line-height:1.4;color:rgba(255,255,255,.78)}.info.mal{color:#ffb4ae;font-weight:600}
 .etapa{margin-top:12px;padding-top:12px;border-top:1px solid rgba(60,64,80,.12)}.et-txt{font-size:14px;color:var(--gris)}
 .etapa .sug{display:block;width:100%;margin-top:8px;padding:12px 8px;font-size:15px;border-radius:999px;background:linear-gradient(180deg,rgba(255,180,50,.95),rgba(245,145,10,.95))}
 </style></head><body>
@@ -455,7 +466,7 @@ select{width:100%;margin-top:8px;font:inherit;font-size:16px;padding:11px 14px;b
 <div class="seg" id="ajHaceSeg"><button data-v="sms">SMS</button><button data-v="llamar">Llamar</button><button data-v="ambos">Los dos</button></div>
 <button class="guardar" id="ajGuardar">Guardar</button></div></div></div>
 <div class="bot"><button id="iniciar">▶ Iniciar</button><button id="parar">■ Parar</button><button id="contesto">Contestó</button><button id="saltar">Saltar lead</button></div><div class="aviso" id="aviso"></div></div>
-<div id="resi" hidden><div class="aviso" id="resiAviso"></div><div id="resiLista"></div></div>
+<div id="resi" hidden><div class="info" id="resiInfo"></div><div class="aviso" id="resiAviso"></div><div id="resiLista"></div></div>
 <script>
 const $=(i)=>document.getElementById(i);let clave="";try{clave=localStorage.getItem("markiClave")||""}catch(e){}
 const NL=String.fromCharCode(10);let ultimo={},ocupado=false,tab="marki";try{tab=localStorage.getItem("ctlTab")||"marki"}catch(e){}
@@ -527,6 +538,9 @@ function pintaResi(j){const cs=j.cuentas||{},rs=cs.rs||{},rc=cs.rc||{};const n1=
  if(tab==="marki")return;
  const k=tab==="resi2"?"rc":"rs",d=k==="rc"?rc:rs,n=(d.casos||[]).length,quien=k==="rc"?"Resi 2":"Resi";$("punto").className="punto "+(d.conectado?"on":"off");
  $("sub").textContent=d.conectado?(k==="rc"?"Texi 2 · cuenta de Mark · ":"Texi y Compri · cuenta de Daniel · ")+(n?n+" por atender":"nadie esperando"):quien+" no contesta: abre el Centro de Mando en tu Mac";
+ const inf=d.info||{},ii=$("resiInfo");ii.className="info"+(inf.error?" mal":"");
+ ii.textContent=!d.conectado?"":inf.error?"⚠ "+inf.error:(inf.revisado?"Revisó Lofty "+hace(inf.revisado):"Todavía no revisa Lofty")+" · 24 h: "+(inf.entraron||0)+" respondieron"+
+  (inf.entraron?" ("+[[inf.atender,"por atender"],[inf.bajas,"bajas"],[inf.contestados,"ya contestados"],[inf.otros,"otros"]].filter((x)=>x[0]).map((x)=>x[0]+" "+x[1]).join(", ")+")":"");
  const h=JSON.stringify([k,d.conectado,d.casos,d.etapas]);const enfocado=document.activeElement&&["TEXTAREA","SELECT"].includes(document.activeElement.tagName);
  if(h===huella||enfocado)return;huella=h;const L=$("resiLista");L.textContent="";
  if(!n){L.append(el("div","card vacio",d.conectado?"Nadie esperando respuesta.":"Abre el Centro de Mando en tu Mac."));return}
