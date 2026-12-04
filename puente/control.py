@@ -44,6 +44,7 @@ NUMEROS = ("hechos", "sms", "llamadas", "contestaron", "errores", "pendientes")
 CUENTAS_RESI = ("rs", "rc")          # Resi (Sellers) y Resi 2 (Buyers)
 ORDENES_RESI = ("mandar", "cerrar", "etapa")  # v1.112.0: también mover la etapa (pipeline) en Lofty
 MAX_CASOS, MAX_CONV, MAX_SMS = 60, 6, 480
+MAX_ID = 20   # v1.115.0: los leadId reales de Lofty ya tienen 16 dígitos (antes se cortaba en 15 y no llegaba ninguno al celular)
 TAILSCALE = ipaddress.ip_network("100.64.0.0/10")
 TAILSCALE6 = ipaddress.ip_network("fd7a:115c:a1e0::/48")
 
@@ -88,7 +89,7 @@ def limpiar_caso(c):
     if not isinstance(c, dict):
         return None
     lead = str(c.get("id") or "")
-    if not lead.isdigit() or len(lead) > 15:
+    if not lead.isdigit() or len(lead) > MAX_ID:
         return None
     tels = []
     for t in (c.get("tels") or [])[:6]:
@@ -366,7 +367,7 @@ class Control:
     def resi_ordenar(self, j):
         """Valida una orden del celular. Regresa su id o "" si no sirve."""
         cuenta, tipo, caso = j.get("cuenta"), j.get("tipo"), str(j.get("caso") or "")
-        if cuenta not in CUENTAS_RESI or tipo not in ORDENES_RESI or not caso.isdigit() or len(caso) > 15:
+        if cuenta not in CUENTAS_RESI or tipo not in ORDENES_RESI or not caso.isdigit() or len(caso) > MAX_ID:
             return ""
         o = {"id": secrets.token_hex(4), "tipo": tipo, "caso": caso}
         if tipo == "mandar":

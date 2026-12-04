@@ -223,6 +223,14 @@ class ControlTest(Base):
         self.assertEqual((v["entraron"], v["atender"], v["bajas"], v["otros"]), (5, 1, 0, 0))
         self.assertLessEqual(len(v["error"]), 120); self.assertNotIn("\n", v["error"])
 
+    def test_resi_ids_reales_de_lofty_de_16_digitos_si_llegan(self):
+        clave = self.emparejado()
+        real, largo = "1128414579750726", "1" * 21
+        self.pedir("POST", "/control/resi", {"cuenta": "rs", "casos": [self.caso(real), self.caso(largo)]})
+        v = self.cel("GET", "/resi", clave=clave)[1]["cuentas"]["rs"]
+        self.assertEqual([c["id"] for c in v["casos"]], [real], "el de 16 dígitos llega; uno absurdo de 21 no")
+        self.assertEqual(self.cel("POST", "/resi/orden", {"cuenta": "rs", "tipo": "cerrar", "caso": real}, clave=clave)[0], 200)
+
     def test_la_pagina_lleva_candado_de_contenido(self):
         self.ctl.prender(0)
         c = http.client.HTTPConnection("127.0.0.1", self.ctl.puerto(), timeout=10)

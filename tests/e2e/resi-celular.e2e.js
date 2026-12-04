@@ -23,7 +23,7 @@ test("Resi en el celular: ve a quién contestar (sin números completos), contes
   const leadL = (leadId, stage) => ({ leadId, firstName: "X", lastName: "Test", stage, leadTypes: [1], phones: ["9495550123"] });
   const amb = await abrir({ permitir: ["http://127.0.0.1:8765/"], leads: [leadL(501, "Cold"), leadL(502, "Warm")], storage: { txKey: "llave-texi", t2Key: "llave-texi2", resiCuentasV110: { t: 1 },
     rsCasos: { "501": caso("501", "Ana"), "502": caso("502", "Beto", { etapa: "Warm", etapaSugerida: "Hot" }), "503": caso("503", "Caro", { estado: "respondido" }) },
-    rcCasos: { "601": caso("601", "Dani", { tels: ["7145550789"] }) } } });
+    rcCasos: { "1131278502943601": caso("1131278502943601", "Dani", { tels: ["7145550789"] }) } } });
   fs.writeFileSync(path.join(home, "config.json"), JSON.stringify({ extension_id: amb.id, cdp_url: "http://127.0.0.1:9", llavero: "archivo" }));
   const puente = spawn(PY, [path.join(RAIZ, "puente", "puente.py")], { env: { ...process.env, NAVI_HOME: home, NAVI_SIN_LOG: "1", NAVI_CONTROL_PUERTO: PUERTO }, stdio: "ignore" });
   const cel = await chromium.launch();
@@ -101,7 +101,7 @@ test("Resi en el celular: ve a quién contestar (sin números completos), contes
     await tel.waitForFunction(() => !/Ana Test/.test(document.getElementById("resiLista").textContent), null, { timeout: 20000 });
     await tel.click('#tabs button[data-t="resi2"]');
     await tel.locator(".caso", { hasText: "Dani Test" }).locator("button.cerrar").click();
-    await esperar(async () => (await amb.leer("rcCasos")).rcCasos["601"].estado === "descartado", 30000);
+    await esperar(async () => (await amb.leer("rcCasos")).rcCasos["1131278502943601"].estado === "descartado", 30000);
     await tel.waitForFunction(() => document.querySelectorAll("#resiLista .caso").length === 0 && document.getElementById("badge2").textContent === "", null, { timeout: 20000 });
     assert.equal(amb.lofty.estado.sms.length, 1, "cerrar no manda nada");
 
