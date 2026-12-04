@@ -555,6 +555,25 @@ async function moverEtapa(id, preguntarAntes = true) {
     return true;
   } catch (e) { decir(`No pude mover a ${c.nombre || id}: ${e.message}`, "error"); return false; }
 }
+// v1.112.0: mover la etapa desde el celular (ya confirmaste allá). Se revisa que Lofty la cambió y queda nota en inglés.
+async function moverDesdeCel(id, a) {
+  const c = casos[id], quien = c ? `${c.nombre || ""} ${c.apellido || ""}`.trim() || "este cliente" : "";
+  if (!c) return { ok: false, msg: "Ese cliente ya no está en la lista." };
+  if (!a || a.length > 40) return { ok: false, msg: "Esa etapa no es válida." };
+  if (String(c.etapa || "").toLowerCase() === a.toLowerCase()) return { ok: true, msg: `${quien} ya estaba en “${a}”.` };
+  const antes = c.etapa || "?";
+  try {
+    await api(`/v1.0/leads/${encodeURIComponent(id)}`, { method: "PUT", body: { stage: a } });
+    const d = await datosLead(id);
+    if (String(d.etapa).toLowerCase() !== a.toLowerCase()) throw new Error(`Lofty no reflejó el cambio (sigue en “${d.etapa}”; ¿existe la etapa “${a}” en la cuenta de ${CTA.nombre}?)`);
+    c.etapa = d.etapa; if (String(c.etapaSugerida || "").toLowerCase() === a.toLowerCase()) c.etapaSugerida = "";
+    if (cfg.etapaBaja && a.toLowerCase() === cfg.etapaBaja.toLowerCase()) { c.estado = "descartado"; c.movido = Date.now(); } // igual que el botón de la Mac
+    if (cfg.notas) api("/v1.0/notes", { method: "POST", body: { leadId: Number(id), content: `${NOMBRE}: stage moved from "${antes}" to "${a}" from the phone (approved by the agent).` } }).catch(() => {});
+    await guardarCasos(); pintar();
+    decir(`📱 Desde el celular: moví a ${quien} de “${antes}” a “${c.etapa}” en Lofty.`);
+    return { ok: true, msg: `Listo: ${quien} quedó en “${c.etapa}”.` };
+  } catch (e) { decir(`No pude mover a ${quien}: ${e.message}`, "error"); return { ok: false, msg: `No lo moví: ${e.message}` }; }
+}
 async function moverTodas() {
   const l = Object.values(casos).filter((c) => c.etapaSugerida && c.estado !== "limpiado");
   if (!l.length) return;
@@ -796,14 +815,22 @@ chrome.storage.onChanged.addListener((ch0, area) => { const ch = cambiosMios(ch0
   function paraCelular() {
     return porAtender().sort((a, b) => (CAT[a.categoria] || CAT.otro).orden - (CAT[b.categoria] || CAT.otro).orden || (b.ultimoT || 0) - (a.ultimoT || 0)).slice(0, 60)
       .map((c) => ({ id: String(c.leadId), nombre: `${c.nombre || ""} ${c.apellido || ""}`.trim(), cat: c.categoria || "otro", catTxt: (CAT[c.categoria] || CAT.otro).txt, urgente: !!c.urgente,
-        t: c.ultimoT || 0, resumen: c.resumen || "", borrador: c.borrador || "", etapa: c.etapa || "", tels: telsDe(c).map((t) => digitos(t).slice(-4)),
+        t: c.ultimoT || 0, resumen: c.resumen || "", borrador: c.borrador || "", etapa: c.etapa || "", sugerida: c.etapaSugerida || "", tels: telsDe(c).map((t) => digitos(t).slice(-4)),
         conv: (c.conv || []).slice(-6).map((m) => ({ dir: m.dir === "in" ? "in" : "out", texto: String(m.texto || "").slice(0, 400), t: m.t || 0 })) }));
+  }
+  // v1.112.0: las etapas que el celular ofrece para mover: las de tus Ajustes y las que ya traen tus leads de esta cuenta
+  function etapasConocidas() {
+    const vistas = Object.values(casos).flatMap((c) => [c.etapa, c.etapaSugerida]).filter(Boolean).map((e) => String(e).trim());
+    const fijas = [cfg.etapaCaliente, cfg.etapaTibio].filter(Boolean);
+    const resto = [...new Set(vistas)].filter((e) => !fijas.includes(e) && e !== cfg.etapaBaja).sort((a, b) => a.localeCompare(b));
+    return [...new Set([...fijas, ...resto, cfg.etapaBaja].filter(Boolean))].slice(0, 30);
   }
   async function hacer(o) {
     const c = casos[o.caso], quien = c ? `${c.nombre || ""} ${c.apellido || ""}`.trim() || "este cliente" : "";
     if (!c) return { ok: false, msg: "Ese cliente ya no está en la lista." };
     if (!(c.estado === "abierto" || c.estado === "atender")) return { ok: false, msg: `${quien} ya estaba atendido (¿le contestaste desde la Mac?). No mandé nada.` };
     if (o.tipo === "cerrar") { await cerrar(o.caso); decir(`📱 Desde el celular: ${quien} quedó como atendido.`); return { ok: true, msg: `${quien}: ya no aparece en por atender.` }; }
+    if (o.tipo === "etapa") return moverDesdeCel(o.caso, String(o.etapa || "").trim());
     if (o.tipo === "mandar") {
       if (SIN_RESPUESTA.has(c.categoria)) return { ok: false, msg: `${quien} pidió no recibir mensajes. No le mandé nada.` };
       const num = telsDe(c)[Number(o.tel) || 0];
@@ -820,7 +847,7 @@ chrome.storage.onChanged.addListener((ch0, area) => { const ch = cambiosMios(ch0
         ajustar(true);
       }
       const salen = resultados; resultados = [];
-      const j = await PuenteCliente.pedir("/control/resi", { method: "POST", body: { cuenta: YO, casos: paraCelular(), resultados: salen } });
+      const j = await PuenteCliente.pedir("/control/resi", { method: "POST", body: { cuenta: YO, casos: paraCelular(), resultados: salen, etapas: etapasConocidas() } });
       if (!j) { resultados = [...salen, ...resultados].slice(-20); return ajustar(false); }
       ajustar(!!j.activo);
       for (const o of j.ordenes || []) { // una por una, a ritmo humano (la política de SMS decide si toca esperar)
@@ -832,5 +859,5 @@ chrome.storage.onChanged.addListener((ch0, area) => { const ch = cambiosMios(ch0
   }
   function ajustar(on) { if (on === activo && reloj) return; activo = on; clearInterval(reloj); reloj = setInterval(latido, on ? 4000 : 30000); }
   ajustar(false); setTimeout(latido, 3000);
-  window.rsCelular = { paraCelular, hacer }; // pruebas
+  window.rsCelular = { paraCelular, hacer, etapasConocidas }; // pruebas
 })();
