@@ -471,6 +471,10 @@ test("Cuenta de Mark (v1.113.0): Texi 2 manda con la llave de Mark, el cliente c
     assert.deepEqual(Object.keys(rcCasos), ["801"], "Resi 2 recibe solo lo de la cuenta de Mark");
     assert.match(rcCasos["801"].ultimo, /thinking about selling/);
     assert.ok(rcCasos["801"].texi, "sabe que fue respuesta a un SMS de Texi 2");
+    // "Probar cuenta": cuántos entraron con la llave de Mark y qué tiene Resi 2 de ellos
+    await rc.click("#probar");
+    await rc.waitForFunction(() => /entraron de 1 cliente\(s\)/.test(document.getElementById("status").textContent), null, { timeout: 15000 });
+    assert.match(await rc.textContent("#status"), /Llave de Texi 2.*1 entraron de 1 cliente\(s\)\. Resi 2 tiene 1 de ellos/);
     assert.ok(amb.lofty.estado.llamadas.length && amb.lofty.estado.llamadas.every((l) => l.llave === "llave-mark"), "Resi 2 solo usa la cuenta de Mark: " + JSON.stringify(amb.lofty.estado.llamadas.filter((l) => l.llave !== "llave-mark").map((l) => [l.metodo, l.ruta, l.llave])));
     // 4) Resi (cuenta de Daniel) ve lo suyo y no lo de Mark
     const rs = await amb.pagina("rs.html"); await rs.waitForTimeout(1200);
@@ -478,6 +482,22 @@ test("Cuenta de Mark (v1.113.0): Texi 2 manda con la llave de Mark, el cliente c
     await rs.waitForFunction(() => !document.getElementById("run").disabled, null, { timeout: 30000 });
     const { rsCasos = {} } = await amb.leer("rsCasos");
     assert.ok(rsCasos["802"] && !rsCasos["801"], Object.keys(rsCasos).join(","));
+    assert.deepEqual(amb.errores, []);
+  } finally { await amb.cerrar(); }
+});
+
+test("Resi 2 plan B (v1.114.0): si Lofty no da la lista de entrantes, revisa también a los que textéo Marki con la llave de Mark", async () => {
+  const gmt = (t) => new Date(t).toISOString(), ahora = Date.now();
+  const amb = await abrir({ leads: [lead(811, "9495550811")], horaCA: "2026-01-15T10:00", fallar: { "GET /communication/agent": { status: 500 } },
+    textos: { "811": [{ id: 9, direction: "Outbound", textTime: gmt(ahora - 3600e3), textContent: "Hi, this is Mark w/RRE." }, { id: 10, direction: "Inbound", textTime: gmt(ahora - 60e3), textContent: "Yes, call me please" }] },
+    storage: { t2Key: "llave-mark", alCfg: { apiKey: "llave-mark", fase1: true }, rcConfig: { auto: false }, resiCuentasV110: { t: 1 },
+      smsRegistro: [{ t: ahora - 3600e3, fuente: "Marki", leadId: 811, tel: "9495550811", estado: "enviado" }] } });
+  try {
+    const rc = await amb.pagina("rc.html"); await rc.waitForTimeout(1200);
+    await rc.click("#run");
+    await rc.waitForFunction(() => !document.getElementById("run").disabled, null, { timeout: 30000 });
+    const { rcCasos = {} } = await amb.leer("rcCasos");
+    assert.ok(rcCasos["811"], "encontró la respuesta al SMS de Marki"); assert.match(rcCasos["811"].ultimo, /call me/);
     assert.deepEqual(amb.errores, []);
   } finally { await amb.cerrar(); }
 });

@@ -60,6 +60,7 @@ test("Resi en el celular: ve a quién contestar (sin números completos), contes
     await tel.click('#tabs button[data-t="resi2"]');
     await tel.waitForFunction(() => document.querySelectorAll("#resiLista .caso").length === 1 && /Dani Test/.test(document.getElementById("resiLista").textContent), null, { timeout: 15000 });
     assert.match(await tel.textContent("#sub"), /Texi 2 · cuenta de Mark/);
+    await tel.waitForFunction(() => /24 h: \d+ respondieron/.test(document.getElementById("resiInfo").textContent), null, { timeout: 15000 });
     await tel.click('#tabs button[data-t="resi"]');
     await tel.waitForFunction(() => document.querySelectorAll("#resiLista .caso").length === 2, null, { timeout: 15000 });
     const txt = await tel.textContent("#resiLista");
