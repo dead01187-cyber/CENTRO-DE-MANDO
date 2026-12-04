@@ -88,3 +88,10 @@ Para que funcione, la Mac debe estar prendida con el Centro de Mando abierto (Re
 - En Resi / Resi 2 en la Mac hay un botón **Probar cuenta**. Dice de quién es la llave, cuántos SMS salieron y entraron en 7 días, y cuántos de esos tiene Resi.
 - Ojo: en el celular solo salen los clientes **por atender**. No salen las bajas ("Stop", "Unsubscribe"), ni a los que ya les contestaste tú o Resi sola.
 - Plan B: si Lofty no da la lista de entrantes, Resi 2 también revisa a los leads que textéo **Marki**, cuando Marki usa la misma llave (la de Mark).
+
+## Arreglo: no llegaba ningún cliente real al celular (v1.115.0)
+
+- Los IDs de lead reales de Lofty tienen 16 dígitos, y el puente solo aceptaba hasta 15 por seguridad. Por eso descartaba a todos los clientes reales.
+  - En las pruebas no se veía porque usaban IDs cortos.
+- Ahora acepta hasta 20 dígitos. Las pruebas usan IDs reales de 16 dígitos para que no vuelva a pasar.
+- El mensaje "Tienes N por atender" de la Mac ya no cuenta las bajas: da el mismo número que el cuadro "por atender".
