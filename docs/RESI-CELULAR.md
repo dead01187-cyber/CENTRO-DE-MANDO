@@ -67,3 +67,15 @@ Para que funcione, la Mac debe estar prendida con el Centro de Mando abierto (Re
 - Siempre pide confirmación. La orden va a la Mac: la cuenta correcta (Daniel o Mark) cambia la etapa en Lofty,
   la vuelve a leer para comprobar, y deja una nota en inglés ("stage moved from … to … from the phone").
 - El puente solo acepta nombres de etapa cortos y sin símbolos raros; no ejecuta nada más.
+
+## Tres pestañas y ajustes de Marki en el celular (v1.113.0)
+
+- Arriba hay tres pestañas: **Marki · Resi · Resi 2**. Cada Resi tiene su pestaña y su globito rojo con los clientes por atender.
+  - Resi = Texi y Compri, cuenta de Daniel. Resi 2 = Texi 2, cuenta de Mark.
+- En Marki, debajo de los números, hay un bloque corto:
+  - **Trabaja:** etapa · tag · tipo (Todos, Sellers o Buyers).
+  - **Hace:** Manda SMS / Llama / Llama y manda SMS.
+  - **Cambiar** abre una lista de etapas, el tag, y dos selectores (tipo y qué hace). **Guardar** se lo manda a la Mac.
+- Solo se puede cambiar con Marki parada. El puente solo acepta esos 4 datos con valores conocidos, y la Mac los vuelve a revisar.
+- Resi 2 y Texi 2 (cuenta de Mark) ya no le preguntan a Anna con la llave de Daniel: Anna es de la cuenta principal.
+- Prueba nueva: Texi 2 manda con la llave de Mark → el cliente contesta en esa cuenta → Resi 2 lo recibe y Resi (Daniel) no lo ve.
