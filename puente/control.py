@@ -470,7 +470,7 @@ $("conectar").onclick=async()=>{const c=$("cod").value.replace(/[^0-9]/g,"");if(
  try{const j=await pedir("/emparejar",{codigo:c});if(j.clave){clave=j.clave;try{localStorage.setItem("markiClave",clave)}catch(e){}$("parAviso").textContent="";ver();tic()}else $("parAviso").textContent="Ese código no es o ya venció. Pide uno nuevo en la Mac."}catch(e){$("parAviso").textContent=e.message}};
 function pinta(j){const e=j.estado||{};ultimo=e;if(tab==="marki"){$("punto").className="punto "+(j.conectado?"on":"off");
  $("sub").textContent=j.conectado?(e.corriendo?"Trabajando":"En espera"):"Marki no contesta: abre el Centro de Mando en tu Mac"}
- $("filtro").textContent=e.filtro||"";$("nombre").textContent=j.conectado?(e.nombre||(e.corriendo?"Buscando lead…":"Sin lead")):"—";$("est").textContent=e.estado||"";
+ $("filtro").textContent="";$("nombre").textContent=j.conectado?(e.nombre||(e.corriendo?"Buscando lead…":"Sin lead")):"—";$("est").textContent=e.estado||"";
  $("n1").textContent=e.hechos||0;$("n2").textContent=e.sms||0;$("n3").textContent=e.llamadas||0;$("n4").textContent=e.contestaron||0;
  const c=j.conectado&&!ocupado;$("iniciar").disabled=!c||e.corriendo;$("parar").disabled=!c||!e.corriendo;$("contesto").disabled=!c||!e.corriendo;$("saltar").disabled=!c||!e.corriendo;
  pintaAj(e,j);
