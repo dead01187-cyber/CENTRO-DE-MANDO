@@ -16,3 +16,8 @@ token
 navi-token*
 __pycache__/
 *.pyc
+
+# App de mi papá en Netlify: estado local del CLI de Netlify y variables (llaves): nunca subir
+.netlify/
+.env
+.env.*

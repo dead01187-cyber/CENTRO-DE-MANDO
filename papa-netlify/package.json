@@ -1,0 +1,9 @@
+{
+  "name": "papa-netlify",
+  "private": true,
+  "type": "module",
+  "description": "App del celular de mi papá en Netlify (buzón entre la Mac y su celular)",
+  "dependencies": {
+    "@netlify/blobs": "^11.1.12"
+  }
+}

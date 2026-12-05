@@ -1,0 +1,19 @@
+# App de mi papá (v1.118.0). En Netlify: "Base directory" = papa-netlify. La llave va en
+# Site configuration → Environment variables → PAPA_LLAVE (la copias desde Marki). Nunca en este archivo.
+[build]
+  publish = "public"
+  functions = "netlify/functions"
+  command = "echo listo"
+
+[build.environment]
+  NODE_VERSION = "22"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    Content-Security-Policy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; manifest-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    X-Frame-Options = "DENY"
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "no-referrer"
+    Cache-Control = "no-store"
+    X-Robots-Tag = "noindex, nofollow"

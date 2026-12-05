@@ -1,0 +1,62 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="theme-color" content="#4a4c53"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="robots" content="noindex"><title>Llamadas</title><style>
+*{box-sizing:border-box}
+:root{--vidrio:rgba(255,255,255,.62);--borde:rgba(255,255,255,.75);--texto:#1c1c1e;--gris:#6e6e73;--azul:#0a84ff;--verde:#30d158}
+html{background:#4a4c53}
+body{margin:0;min-height:100vh;font:18px/1.35 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;letter-spacing:-.01em;color:var(--texto);
+ padding:calc(14px + env(safe-area-inset-top)) 16px calc(22px + env(safe-area-inset-bottom));-webkit-tap-highlight-color:transparent;-webkit-font-smoothing:antialiased}
+body::before{content:"";position:fixed;inset:-20%;z-index:-1;pointer-events:none;
+ background:radial-gradient(38% 30% at 22% 12%,rgba(190,196,210,.55),transparent 70%),radial-gradient(36% 28% at 85% 30%,rgba(150,160,182,.5),transparent 72%),
+ radial-gradient(40% 32% at 88% 88%,rgba(120,126,140,.5),transparent 70%),linear-gradient(160deg,#5a5d65 0%,#3f4147 48%,#53565e 100%)}
+.card,input{background:var(--vidrio);-webkit-backdrop-filter:blur(26px) saturate(180%);backdrop-filter:blur(26px) saturate(180%);
+ border:1px solid var(--borde);box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 10px 30px rgba(60,64,80,.14)}
+h1{font-size:34px;font-weight:700;letter-spacing:-.025em;margin:4px 0 0;display:flex;align-items:center;color:#fff}.sub{color:rgba(255,255,255,.75);font-size:16px}
+.punto{width:12px;height:12px;border-radius:50%;background:#8e8e93;margin-right:10px;flex:none}.punto.on{background:var(--verde);box-shadow:0 0 0 4px rgba(48,209,88,.25)}
+.card{border-radius:26px;padding:20px;margin-top:16px}
+.lbl{font-size:13px;font-weight:600;color:var(--gris);text-transform:uppercase;letter-spacing:.05em}
+.nombre{font-size:32px;font-weight:700;letter-spacing:-.02em;line-height:1.15;margin-top:4px}.dom{color:var(--gris);font-size:17px;margin-top:6px}
+.precio{font-size:40px;font-weight:700;letter-spacing:-.02em;margin-top:4px}.ptxt{color:var(--gris);font-size:15px;margin-top:2px}
+.tel{display:flex;justify-content:space-between;align-items:center;font-size:26px;font-weight:600;font-variant-numeric:tabular-nums;padding:12px 0;border-top:1px solid rgba(60,64,80,.12);user-select:all}
+.tel:first-of-type{border-top:0}.tel.ya{color:#0a7a2f}.tel small{font-size:13px;font-weight:700;color:#fff;background:var(--verde);padding:4px 10px;border-radius:999px;user-select:none}
+.est{color:var(--gris);font-size:15px;margin-top:10px}
+.vacio{text-align:center;color:var(--gris);font-size:18px;padding:30px 10px}
+input{font:inherit;font-size:30px;font-weight:600;letter-spacing:8px;text-align:center;width:100%;padding:14px;border-radius:18px;color:var(--texto);outline:none;margin-top:12px}
+button{font:inherit;font-weight:600;border:0;border-radius:22px;padding:18px;width:100%;margin-top:12px;color:#fff;background:linear-gradient(180deg,#3d9bff,#0a84ff)}
+.aviso{color:#ffd27a;font-size:15px;margin-top:10px;min-height:20px}
+</style></head><body>
+<h1><span class="punto" id="punto"></span>Llamadas</h1><div class="sub" id="sub">Lo que está marcando Marki</div>
+<div id="par" class="card" hidden><div>Escribe el <b>código de 6 dígitos</b> que te dan en la Mac (Marki, “Celular de mi papá”).</div>
+<input id="cod" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="000000"><button id="conectar">Conectar</button><div class="aviso" id="parAviso"></div></div>
+<div id="ver" hidden>
+<div class="card" id="vacio"><div class="vacio" id="vacioTxt">Sin llamada en este momento.</div></div>
+<div id="hay" hidden>
+<div class="card"><div class="lbl" id="lblNombre">Llamando a</div><div class="nombre" id="nombre"></div><div class="dom" id="dom"></div></div>
+<div class="card" id="cajaPrecio"><div class="lbl">Precio de la propiedad</div><div class="precio" id="precio"></div><div class="ptxt" id="ptxt"></div></div>
+<div class="card"><div class="lbl">Sus números</div><div id="tels"></div><div class="est" id="est"></div></div>
+</div></div>
+<script>
+const API="/api",CADA=3000;
+const $=(i)=>document.getElementById(i);let clave="";try{clave=localStorage.getItem("papaClave")||""}catch(e){}
+let ultimo="";const money=(n)=>"$"+Math.round(n).toLocaleString("en-US");
+const fmt=(d)=>d.length===10?"("+d.slice(0,3)+") "+d.slice(3,6)+"-"+d.slice(6):d;
+function ver(){$("par").hidden=!!clave;$("ver").hidden=!clave;if(!clave){$("punto").className="punto";$("sub").textContent="Falta conectar este celular"}}
+async function pedir(ruta,cuerpo){const r=await fetch(ruta,{method:cuerpo?"POST":"GET",cache:"no-store",headers:{"X-Papa":clave,...(cuerpo?{"Content-Type":"application/json"}:{})},body:cuerpo?JSON.stringify(cuerpo):undefined});
+ if(r.status===401){clave="";try{localStorage.removeItem("papaClave")}catch(e){}ver();throw new Error("Este celular ya no está conectado")}
+ const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(r.status===429?"Demasiados intentos: espera 5 minutos":(j.error||("No contestó ("+r.status+")")));return j}
+$("conectar").onclick=async()=>{const c=$("cod").value.replace(/[^0-9]/g,"");if(c.length!==6){$("parAviso").textContent="Son 6 dígitos";return}
+ try{const j=await pedir(API+"/emparejar",{codigo:c});if(j.clave){clave=j.clave;try{localStorage.setItem("papaClave",clave)}catch(e){}$("parAviso").textContent="";ver();tic()}else $("parAviso").textContent="Ese código no es o ya venció. Pide uno nuevo."}catch(e){$("parAviso").textContent=e.message}};
+function pinta(j){const l=j.llamada||{},hay=!!(j.conectado&&l.nombre);$("punto").className="punto "+(j.conectado?"on":"");
+ $("sub").textContent=j.conectado?(hay?"Marki está marcando":"Marki prendido, sin llamada"):"Marki no está trabajando ahora";
+ $("vacio").hidden=hay;$("hay").hidden=!hay;$("vacioTxt").textContent=j.conectado?"Sin llamada en este momento.":"Cuando Marki empiece a marcar, aquí sale el cliente.";
+ if(!hay){ultimo="";return}
+ if(l.nombre!==ultimo){ultimo=l.nombre;if(navigator.vibrate)navigator.vibrate([80,60,80])}
+ $("lblNombre").textContent=l.marcando?"Llamando a":"Cliente en turno";$("nombre").textContent=l.nombre;$("dom").textContent=l.domicilio||"Sin domicilio en Lofty";
+ const p=l.precio||l.venta;$("cajaPrecio").hidden=!p&&!l.precioTxt;$("precio").textContent=p?money(p):"";
+ $("ptxt").textContent=l.precioTxt||[l.venta?"En venta: "+money(l.venta):"",l.renta?"Renta "+money(l.renta)+"/mes":""].filter(Boolean).join(" · ");
+ const T=$("tels");T.textContent="";for(const t of l.tels||[]){const d=document.createElement("div");d.className="tel"+(t===l.marcando?" ya":"");d.append(document.createTextNode(fmt(t)));
+  if(t===l.marcando){const s=document.createElement("small");s.textContent="marcando";d.append(s)}T.append(d)}
+ if(!(l.tels||[]).length){const d=document.createElement("div");d.className="est";d.textContent="Sin números en Lofty";T.append(d)}
+ $("est").textContent=l.estado||""}
+async function tic(){if(!clave)return;try{pinta(await pedir(API+"/llamada"))}catch(e){$("punto").className="punto";$("sub").textContent=e.message}}
+ver();tic();setInterval(()=>{if(document.visibilityState!=="hidden")tic()},CADA);document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")tic()});
+</script></body></html>
