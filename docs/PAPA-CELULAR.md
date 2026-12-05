@@ -35,3 +35,7 @@ Tu papá necesita **Tailscale** instalado en su celular con tu misma cuenta. En 
 
 - `tests/puente/test_papa.py`: llave aparte, solo LAN, sin órdenes, bloqueo, limpieza de datos, se borra al apagar.
 - `tests/e2e/papa-celular.e2e.js`: Marki real + puente real + "celular" que ve nombre, precio y números.
+
+## v1.118.0 · También en Netlify
+
+Si tu papá no está en tu WiFi y no quieres instalarle Tailscale, la misma app puede ir en Netlify. Ver `docs/PAPA-NETLIFY.md`.
