@@ -7,6 +7,9 @@ import json
 import os
 import stat
 import sys
+import threading
+import time
+import http.server
 import unittest
 from pathlib import Path
 
@@ -146,6 +149,118 @@ class PapaTest(Base):
         self.assertNotIn("\\", P.PAGINA)
         for t in ("X-Papa", "/llamada", "/emparejar"):
             self.assertIn(t, html)
+
+
+
+class NetlifyFalso:
+    """Un /api/subir de mentiras en 127.0.0.1: guarda lo que le manda la Mac."""
+    def __init__(self, llave_ok=None, usado=0):
+        self.recibido, self.cabeceras, self.llave_ok, self.usado = [], [], llave_ok, usado
+        falso = self
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_POST(self):
+                n = int(self.headers.get("Content-Length") or 0)
+                d = json.loads(self.rfile.read(n))
+                falso.cabeceras.append(self.headers.get("X-Subir"))
+                if falso.llave_ok is not None and self.headers.get("X-Subir") != falso.llave_ok:
+                    self.send_response(401); self.end_headers(); return
+                falso.recibido.append((self.path, d))
+                b = json.dumps({"ok": True, "viendo": True, "codigo_usado": falso.usado}).encode()
+                self.send_response(200); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+        self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.srv.server_address[1]}"
+
+    def cerrar(self):
+        self.srv.shutdown(); self.srv.server_close()
+
+
+class PapaNetlifyTest(Base):
+    def setUp(self):
+        super().setUp()
+        self.pa = self.puente.papa
+        self.nf = NetlifyFalso()
+
+    def tearDown(self):
+        self.pa.apagar()
+        self.nf.cerrar()
+        super().tearDown()
+
+    def esperar(self, fn, seg=5):
+        t0 = time.time()
+        while time.time() - t0 < seg:
+            if fn():
+                return True
+            time.sleep(0.05)
+        return False
+
+    def test_direccion_validada_y_llave_solo_por_el_puente(self):
+        for mala in ["http://mi-app.netlify.app", "https://a.netlify.app/x", "ftp://a.com", "https://u:p@a.com", "javascript:1"]:
+            self.assertIn("no sirve", self.pedir("POST", "/papa/nube", {"url": mala})[2]["error"], mala)
+        self.assertEqual(self.pedir("POST", "/papa/nube/llave", {})[0], 400, "sin dirección no hay llave")
+        self.assertEqual(self.pedir("POST", "/papa/nube", {"url": "https://mi-app.netlify.app/"}, token=False)[0], 401)
+        p = self.pedir("POST", "/papa/nube", {"url": "https://mi-app.netlify.app/"})[2]
+        self.assertEqual(p["nube"]["url"], "https://mi-app.netlify.app"); self.assertTrue(p["nube"]["llave"])
+        self.assertNotIn(self.pa.nube_llave, json.dumps(self.pedir("GET", "/papa")[2]), "la llave no sale en el estado")
+        self.assertEqual(self.pedir("POST", "/papa/nube/llave", {}, token=False)[0], 401)
+        llave = self.pedir("POST", "/papa/nube/llave", {})[2]["llave"]
+        self.assertGreaterEqual(len(llave), 32)
+        self.assertNotEqual(self.pedir("POST", "/papa/nube/llave", {"nueva": True})[2]["llave"], llave)
+        self.assertEqual(stat.S_IMODE((self.home / "papa.json").stat().st_mode), 0o600)
+        self.pedir("POST", "/papa/nube", {"url": ""})
+        self.assertEqual(self.pa.nube_url, "")
+
+    def test_sube_el_lead_con_su_llave_solo_cuando_cambia(self):
+        self.pa.nube_config(self.nf.url)
+        self.pa.prender(0)
+        self.assertTrue(self.esperar(lambda: self.nf.recibido))
+        ruta, d = self.nf.recibido[-1]
+        self.assertEqual(ruta, "/api/subir"); self.assertTrue(d["activo"]); self.assertRegex(d["codigo"], r"^\d{6}$")
+        self.assertEqual(self.nf.cabeceras[-1], self.pa.nube_llave)
+        n = len(self.nf.recibido)
+        self.pa.latido(LEAD)
+        self.assertTrue(self.esperar(lambda: len(self.nf.recibido) > n))
+        self.assertEqual(self.nf.recibido[-1][1]["llamada"]["tels"], ["9495550101", "9495550102"])
+        self.assertTrue(self.esperar(lambda: self.pa.nube_ok and not self.pa._nube_busy))
+        n = len(self.nf.recibido)
+        for _ in range(5):
+            self.pa.latido(LEAD)
+        time.sleep(0.5)
+        self.assertEqual(len(self.nf.recibido), n, "sin cambios no gasta Netlify")
+        self.assertTrue(self.pa.publico()["viendo"], "Netlify dice que tu papá la está viendo")
+        # desconectar: sube la generación
+        g = self.pa.gen
+        self.pa.desconectar()
+        self.assertTrue(self.esperar(lambda: self.nf.recibido[-1][1]["gen"] == g + 1))
+        # apagar: Netlify recibe activo False y sin llamada
+        self.pa.apagar()
+        self.assertTrue(self.esperar(lambda: self.nf.recibido[-1][1]["activo"] is False))
+        self.assertEqual(self.nf.recibido[-1][1]["llamada"], {})
+
+    def test_codigo_usado_en_netlify_se_borra_en_la_mac(self):
+        self.pa.nube_config(self.nf.url)
+        self.pa.prender(0)
+        self.nf.usado = int(self.pa.codigo_t * 1000)
+        self.pa.nube(forzar=True, esperar=True)
+        self.assertTrue(self.esperar(lambda: self.pa.codigo == ""))
+        self.assertEqual(self.pa.publico()["codigo"], "")
+
+    def test_llave_mala_o_sin_internet_se_ve_el_error(self):
+        nf = NetlifyFalso(llave_ok="otra")
+        try:
+            self.pa.nube_config(nf.url)
+            self.pa.prender(0)
+            self.assertTrue(self.esperar(lambda: self.pa.nube_error))
+            self.assertIn("PAPA_LLAVE", self.pa.publico()["nube"]["error"])
+        finally:
+            nf.cerrar()
+        self.pa.nube_config("http://127.0.0.1:9")
+        self.pa.nube(forzar=True, esperar=True)
+        self.assertTrue(self.esperar(lambda: "no pude llegar" in self.pa.nube_error))
 
 
 if __name__ == "__main__":

@@ -839,6 +839,17 @@ def hacer_manejador(puente):
                     return self._json(200, puente.papa.codigo_nuevo())
                 if ruta == "/papa/desconectar":
                     return self._json(200, puente.papa.desconectar())
+                if ruta == "/papa/nube":  # v1.118.0: dirección de la app en Netlify ("" la quita)
+                    err = puente.papa.nube_config(str(self._cuerpo().get("url") or "")[:300])
+                    return self._json(200, {"error": err} if err else puente.papa.publico())
+                if ruta == "/papa/nube/llave":  # para copiarla a Netlify (PAPA_LLAVE); solo por 127.0.0.1 con el token
+                    if not puente.papa.nube_llave:
+                        return self._json(400, {"error": "primero pon la dirección de Netlify"})
+                    nueva = bool(self._cuerpo().get("nueva"))
+                    return self._json(200, {"llave": puente.papa.nube_llave_nueva() if nueva else puente.papa.nube_llave})
+                if ruta == "/papa/nube/probar":
+                    puente.papa.nube(forzar=True)  # en otro hilo: el puente contesta rápido (la extensión espera 2.5 s máx.)
+                    return self._json(200, puente.papa.publico())
                 if ruta == "/papa/latido":  # Marki manda el lead que está marcando (o nada)
                     return self._json(200, puente.papa.latido(self._cuerpo().get("llamada") or {}))
                 if ruta == "/control/latido":  # Marki manda su estado y recoge las órdenes del celular
