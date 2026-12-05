@@ -803,9 +803,16 @@ document.getElementById("usarTexi").onclick = async () => {
     $("papTxt").textContent = on ? "Prendido. En tu WiFi usa la primera dirección; fuera de casa, la de Tailscale (tu papá también necesita Tailscale con tu cuenta)." :
       "Apagado. Al prenderlo, en el celular de tu papá sale el lead que Marki está marcando: nombre, domicilio, precio de la propiedad y sus números. Él solo mira; no puede mandar órdenes.";
     if (!on) return;
-    const d = info.direcciones || [], ts = d.find((u) => /\/\/100\./.test(u)), red = d.filter((u) => u !== ts);
-    $("papUrl").textContent = red[red.length - 1] || "(no encontré la dirección de esta Mac en la red)"; $("papUrl2").textContent = red.length > 1 ? `o ${red[0]}` : "";
-    $("papTs").textContent = ts ? `Fuera de casa (Tailscale): ${ts}` : "Fuera de casa: instala Tailscale en esta Mac y en el celular de tu papá (tu misma cuenta).";
+    const d = info.direcciones || [], ts = d.find((u) => /\/\/100\./.test(u)), red = d.filter((u) => u !== ts), nb = info.nube || {};
+    if (nb.url) { $("papUrl").textContent = nb.url; $("papUrl2").textContent = red.length ? `(o en tu WiFi: ${red[red.length - 1]})` : ""; $("papTs").textContent = ""; }
+    else {
+      $("papUrl").textContent = red[red.length - 1] || "(no encontré la dirección de esta Mac en la red)"; $("papUrl2").textContent = red.length > 1 ? `o ${red[0]}` : "";
+      $("papTs").textContent = ts ? `Fuera de casa (Tailscale): ${ts}` : "Fuera de casa: usa Netlify (abajo) o instala Tailscale en esta Mac y en el celular de tu papá.";
+    }
+    if (document.activeElement !== $("papNube")) $("papNube").value = nb.url || "";
+    $("papNubeCopiar").disabled = $("papNubeProbar").disabled = !nb.url;
+    $("papNubeTxt").textContent = !nb.url ? "La llave se pega en Netlify (Environment variables → PAPA_LLAVE). Nunca en el chat ni en el código. Guía: docs/PAPA-NETLIFY.md"
+      : nb.ok ? `✓ Netlify recibe a Marki (hace ${nb.hace || 0} s).` : nb.error ? `⚠ ${nb.error}` : "Mandando a Netlify…";
     $("papCodigo").textContent = info.codigo ? info.codigo.replace(/(\d{3})(\d{3})/, "$1 $2") : "—";
     $("papSeg").textContent = info.codigo ? `(vale ${Math.ceil(info.codigo_seg / 60)} min y sirve una vez)` : "(ya se usó o venció: pide otro si vas a conectar otro celular)";
     $("papViendo").textContent = info.viendo ? "👀 Tu papá tiene la app abierta." : "";
@@ -822,6 +829,18 @@ document.getElementById("usarTexi").onclick = async () => {
   const accion = (ruta) => async () => { const j = await PuenteCliente.pedir(ruta, { method: "POST", body: {} }); if (j) { info = j; prendido = !!j.activo; pintar(); latir(); } else $("papTxt").textContent = "No pude hablar con el puente: revisa que esté instalado y con su clave (pestaña Puente)."; };
   $("papBtn").onclick = async () => { const on = !!(info && info.activo); await accion(on ? "/papa/apagar" : "/papa/prender")(); window.svLog && svLog(`Marki: celular de mi papá ${on ? "APAGADO" : "PRENDIDO"}.`); };
   $("papNuevo").onclick = accion("/papa/codigo");
+  // v1.118.0: Netlify
+  $("papNubeGuardar").onclick = async () => {
+    const j = await PuenteCliente.pedir("/papa/nube", { method: "POST", body: { url: $("papNube").value.trim() } });
+    if (j && !j.error) { info = j; pintar(); setTimeout(leer, 2500); } else $("papNubeTxt").textContent = "⚠ " + ((j && j.error) || "No pude hablar con el puente.");
+  };
+  $("papNubeCopiar").onclick = async () => {
+    const j = await PuenteCliente.pedir("/papa/nube/llave", { method: "POST", body: {} });
+    if (!j || !j.llave) { $("papNubeTxt").textContent = "⚠ " + ((j && j.error) || "No pude hablar con el puente."); return; }
+    try { await navigator.clipboard.writeText(j.llave); $("papNubeTxt").textContent = "Llave copiada. Pégala en Netlify: Site configuration → Environment variables → PAPA_LLAVE, y vuelve a publicar (Deploys → Trigger deploy)."; }
+    catch (e) { $("papNubeTxt").textContent = "⚠ No pude copiar la llave: haz clic en esta ventana y vuelve a intentar."; }
+  };
+  $("papNubeProbar").onclick = async () => { const j = await PuenteCliente.pedir("/papa/nube/probar", { method: "POST", body: {} }); if (j) { $("papNubeTxt").textContent = "Probando…"; setTimeout(leer, 3000); } };
   $("papDesconectar").onclick = async () => { await accion("/papa/desconectar")(); log("👴 Celular de tu papá desconectado: hay que emparejar otra vez con el código nuevo."); };
   leer(); setInterval(() => { if (prendido) leer(); }, 30000);
 })();

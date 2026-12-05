@@ -115,6 +115,12 @@
       <div class="row" style="margin-top:6px"><button id="papNuevo">Otro código</button><button id="papDesconectar">Desconectar su celular</button></div>
       <div class="muted" id="papViendo" style="margin-top:4px"></div>
       <div class="muted" style="margin-top:4px">Es aparte de tu control (otro código, otra llave). Aquí sí van los números completos: solo en tu WiFi o por Tailscale, nunca en una red pública.</div>
+      <div style="margin-top:10px;padding-top:8px;border-top:1px solid rgba(128,128,128,.25)">
+        <b>Desde donde sea (Netlify)</b> <span class="muted">— opcional; tu papá no necesita tu WiFi ni Tailscale</span>
+        <div class="row" style="margin-top:6px"><input id="papNube" placeholder="https://tu-app.netlify.app" style="flex:1;min-width:220px" autocomplete="off" spellcheck="false"><button id="papNubeGuardar">Guardar</button></div>
+        <div class="row" style="margin-top:6px"><button id="papNubeCopiar">Copiar llave para Netlify</button><button id="papNubeProbar">Probar</button></div>
+        <div class="muted" id="papNubeTxt" style="margin-top:4px">La llave se pega en Netlify (Environment variables → PAPA_LLAVE). Nunca en el chat ni en el código. Guía: docs/PAPA-NETLIFY.md</div>
+      </div>
     </div>
   </div>
 
