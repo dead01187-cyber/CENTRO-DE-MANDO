@@ -14,8 +14,8 @@
 //   → Lofti (tags preforeclosure + celink, nota con los números de
 //   documento). NO se suben solas: Capi avisa y espera tu "súbelo".
 // Todo a ritmo humano; si Propwire bloquea, pausa compartida con Wibi.
-// Paso 1c · Properant: Prope deja en prCasos las HECM en ejecución que saca de
-//   Properant (ya con domicilio y señales de herederos). Heri las revisa en el
+// Paso 1c · Prope: Prope deja en prCasos las HECM en ejecución que saca del registro del condado (antes de
+//   Properant, ya con domicilio). Los del registro llegan SIN domicilio: Heri lo busca en BeenVerified. Heri las revisa en el
 //   registro (¿HECM sin pagar? ¿Celink?) y las mete a su lista; el domicilio de
 //   Properant se respeta (BeenVerified solo se usa para los herederos).
 // =====================================================================
@@ -28,10 +28,6 @@ const hoy = () => new Date().toLocaleDateString("en-CA");
 const PAUSA_BLOQUEO = 3 * 60 * 60 * 1000;
 const POR_HORA = 25; // fichas de Propwire por hora como máximo
 const ZONA = "Orange County";
-const REC_URL = "https://cr.occlerkrecorder.gov/RecorderWorksInternet/";
-// Documentos de muerte/sucesión: el dueño murió y la hipoteca inversa venció, aunque todavía no haya NOD (llegar antes que todos)
-const TIPOS_MUERTE = [[34, "AFFIDAVIT", "MUERTE"], [489, "LETTERS REP", "MUERTE"], [488, "LETTER ADMN", "MUERTE"], [313, "DEATH REPORT", "MUERTE"]];
-const TIPOS_AVISO = [[19, "NOTICE DEFAULT", "NOD"], [210, "NT TRUSTEE SALE", "NTS"], [87, "NOTICE SALE", "NTS"]];
 const REC_VIGENCIA = 30 * 864e5; // un dueño ya revisado en el registro no se vuelve a buscar en 30 días
 let cfg = { dias: 60, tope: 20, auto: false, soloCelink: false, herederos: true, maxParientes: 3, muertes: true, diasMuertes: 30 }, corriendo = false, parar = false;
 
@@ -46,95 +42,15 @@ async function cargarCfg() {
 function guardarCfg() {
   cfg = { dias: Math.max(1, Math.min(365, parseInt($("dias").value, 10) || 60)), tope: Math.max(1, Math.min(200, parseInt($("tope").value, 10) || 20)),
     auto: $("auto").checked, soloCelinkFijo: true, soloCelink: $("soloCelink").checked, herederos: $("herederos").checked, maxParientes: Math.max(1, Math.min(6, parseInt($("maxParientes").value, 10) || 3)),
-    muertes: $("muertes").checked, diasMuertes: Math.max(7, Math.min(180, parseInt($("diasMuertes").value, 10) || 30)) };
+    muertes: $("muertes").checked, diasMuertes: Math.max(7, Math.min(180, parseInt($("diasMuertes").value, 10) || 30)), usarProperant: !!cfg.usarProperant };
   $("dias").value = cfg.dias; $("tope").value = cfg.tope;
   chrome.storage.local.set({ hrConfig: cfg });
 }
 ["dias", "tope", "auto", "soloCelink", "herederos", "maxParientes", "muertes", "diasMuertes"].forEach((id) => ($(id).onchange = () => { guardarCfg(); pintar(); }));
 
-// ---------- Corre en la página del registro (mundo de la página): una consulta y sus filas ----------
-async function hrRecPedir(body) {
-  const esp = (ms) => new Promise((r) => setTimeout(r, ms));
-  const listo = () => typeof global !== "undefined" && global && typeof global.SendAjaxRequest === "function";
-  for (let i = 0; i < 50 && !listo(); i++) await esp(300);
-  if (!listo()) return { error: "no cargó el buscador del registro" };
-  if (!window.__hrRecListo) { // la página se recarga sola por inactividad; aquí no
-    window.__hrRecListo = true;
-    try { global.RefreshPage = function () {}; } catch (e) {}
-    const hi = setTimeout(() => {}, 0); for (let i = 0; i <= hi; i++) { clearTimeout(i); clearInterval(i); }
-  }
-  const h = await new Promise((res) => {
-    let ok = false; setTimeout(() => { if (!ok) res(null); }, 30000);
-    try { global.SendAjaxRequest("POST", "Presentors/AjaxPresentor.aspx", body, (m) => { ok = true; res(String(m)); }); } catch (e) { res(null); }
-  });
-  if (h == null) return { error: "el registro no respondió" };
-  const d = new DOMParser().parseFromString(h, "text/html");
-  const txt = (e) => (e ? e.textContent.replace(/\s+/g, " ").trim() : "");
-  const filas = [...d.querySelectorAll("tr")].filter((r) => r.cells.length > 3 && /^\d{13}$/.test(txt(r.cells[1]))).map((r) => ({
-    doc: txt(r.cells[1]),
-    gr: [...r.cells[2].querySelectorAll(".GrtContainer p")].map(txt).filter(Boolean),
-    ge: [...r.cells[2].querySelectorAll(".GrteeContainer p")].map(txt).filter(Boolean),
-    ty: [...r.cells[2].querySelectorAll(".DocTypeContainer p")].map(txt).filter(Boolean).join("/"),
-    dt: txt(r.cells[3]) }));
-  return { filas };
-}
+// El registro del condado (consulta, clasificación HECM, probate) vive en registro-oc.js: lo comparten Heri y Prope.
+const { REC_URL, TIPOS_MUERTE, TIPOS_AVISO, hrRecPedir, HUD, HUD_HECM, REV, fecha, tokens, EMPRESA, nombreDueno, esDe, probateDe, clasificar } = window.RegOC;
 
-// ---------- Clasificar lo que salió del registro para un dueño ----------
-const HUD = /HOUSING\s*&?\s*URBAN|URBAN DEV|\bHUD\b|SECRETARY OF HOUSING/i;
-const HUD_HECM = /\bU\s*S\s*A\s+HOUSING/i; // así indexa el registro el 2º trust deed de una HECM (beneficiario HUD)
-const REV = /REVERSE|AMERICAN ADVISORS|LONGBRIDGE|LIBERTY HOME EQUITY|URBAN FINANCIAL|GENERATION MORTGAGE|MUTUAL OF OMAHA MORTGAGE|SECURITY ONE LENDING|HIGHLANDS RESIDENTIAL|SENIOR LENDING|CELINK|COMPU[\s-]*LINK/i;
-const fecha = (s) => { const [m, d, y] = String(s).split("/"); return new Date(+y, m - 1, +d); };
-const tokens = (s) => String(s || "").toUpperCase().replace(/[^A-Z ]/g, " ").split(/\s+/).filter((t) => t.length > 1);
-const EMPRESA = /\b(LLC|INC|CORP|CORPORATION|COMPANY|CO|BANK|N A|NA|ASSN|ASSOCIATION|ASSOC|SERVICES|SERVICING|TRUSTEE|FINANCIAL|MORTGAGE|LENDING|FUND|PARTNERS|LP|LTD|HOA|HOMEOWNERS|COUNTY|CITY|STATE)\b/i;
-function nombreDueno(gr) {
-  const p = (gr || []).find((g) => !EMPRESA.test(g)) || "";
-  return p.replace(/\s+(TR|TRS|TRUSTEE|TRUST|ETAL|ET AL|EST OF.*|ESTATE OF.*)$/i, "").replace(/\s+/g, " ").trim();
-}
-function esDe(dueno, nombres) { // "JOHNSON ANNA L" ~ "JOHNSON ANNA L" / "JOHNSON ANNA LOUISE"
-  const [ap, nom] = tokens(dueno);
-  return (nombres || []).some((n) => { const t = tokens(n); return t[0] === ap && (!nom || t[1] === nom); });
-}
-// ---------- Probate / herederos con lo que ya trae el registro (gratis) ----------
-// Tipos del registro de OC: LETTER ADMN / LETTERS REP (cartas de administrador o representante del probate),
-// ORDER (órdenes de la corte), AFFIDAVIT (p. ej. muerte de joint tenant o de trustee), NT DEATH/TR CTF,
-// CTF OF TRUSTEE (certificación de trust), APPOINT TRUSTEE (nombramiento de sucesor).
-const RE_PROBATE = /^(LETTER ADMN|LETTERS REP|ORDER|AMEND ORDER|NOTICE OF ORDER|AFFIDAVIT$|AFFIDAVIT\/|NT DEATH|DEATH REPORT|CTF OF TRUSTEE|APPOINT TRUSTEE|RESIGN TRUSTEE)/;
-const RE_REPRESENTANTE = /^(LETTER ADMN|LETTERS REP|CTF OF TRUSTEE|APPOINT TRUSTEE|NT DEATH|AFFIDAVIT)/;
-function probateDe(dueno, filas) {
-  const [ap, nom] = tokens(dueno);
-  if (!ap) return { docs: [], representantes: [], familia: [], abierto: false };
-  const esDueno = (n) => { const t = tokens(n); return t[0] === ap && (!nom || t[1] === nom); };
-  const persona = (n) => n && !EMPRESA.test(n) && !HUD.test(n) && !REV.test(n);
-  const mio = (x) => [...x.gr, ...x.ge].some((n) => tokens(n)[0] === ap);
-  const docs = filas.filter((x) => RE_PROBATE.test(x.ty) && mio(x)).sort((a, b) => fecha(b.dt) - fecha(a.dt));
-  const representantes = [...new Set(docs.filter((x) => RE_REPRESENTANTE.test(x.ty)).flatMap((x) => [...x.gr, ...x.ge]).filter((n) => persona(n) && !esDueno(n)))].slice(0, 6);
-  // Familia: otras personas con el mismo apellido que firman documentos con el dueño (últimos 15 años)
-  const desde = new Date(); desde.setFullYear(desde.getFullYear() - 15);
-  // Segundos nombres del propio dueño ("GERSTMEIER FRANCES TIFFANY" → TIFFANY): "GERSTMEIER TIFFANY" es ella misma, no un familiar
-  const propios = new Set(filas.flatMap((x) => [...x.gr, ...x.ge]).filter(esDueno).flatMap((n) => tokens(n).slice(2)));
-  const esOtra = (n) => { const t = tokens(n); return !propios.has(t[1]) && !(nom && t[1] && nom.startsWith(t[1]) && t[1].length === 1); };
-  const familia = [...new Set(filas.filter((x) => fecha(x.dt) >= desde && [...x.gr, ...x.ge].some(esDueno)).flatMap((x) => [...x.gr, ...x.ge])
-    .filter((n) => persona(n) && tokens(n)[0] === ap && !esDueno(n) && esOtra(n) && !/\bEST(ATE)?\b/.test(n)))].filter((n) => !representantes.includes(n)).slice(0, 6);
-  return { docs: docs.slice(0, 6).map((x) => ({ doc: x.doc, ty: x.ty, dt: x.dt, partes: [...x.gr, ...x.ge].filter((n) => !esDueno(n)).slice(0, 4) })),
-    representantes, familia, abierto: docs.some((x) => /^(LETTER ADMN|LETTERS REP)/.test(x.ty) || (/ORDER/.test(x.ty) && [...x.gr, ...x.ge].some((n) => /\bEST(ATE)?\b/.test(n)))),
-    estado: filas.some((x) => [...x.gr, ...x.ge].some((n) => tokens(n)[0] === ap && /\bEST(ATE)?( OF)?\b/.test(n))) };
-}
-function clasificar(dueno, filas) {
-  const td = filas.filter((x) => /^TRUST DEED/.test(x.ty) && esDe(dueno, x.gr));
-  const hud = td.filter((x) => x.ge.some((g) => HUD_HECM.test(g)));
-  const rev = td.filter((x) => x.ge.some((g) => REV.test(g)));
-  const hecm = [...hud, ...rev].sort((a, b) => fecha(b.dt) - fecha(a.dt));
-  if (!hecm.length) return null;
-  const ultima = fecha(hecm[0].dt);
-  const recon = filas.filter((x) => /RECONVEY/.test(x.ty) && fecha(x.dt) > ultima && (esDe(dueno, x.ge) || !x.ge.length));
-  const asgt = filas.filter((x) => /ASGT TRUST DEED/.test(x.ty) && x.ge.some((g) => HUD.test(g)) && fecha(x.dt) >= ultima);
-  const subst = filas.filter((x) => /SUBSTITUTION/.test(x.ty) && fecha(x.dt) >= ultima);
-  const celink = filas.filter((x) => [...x.gr, ...x.ge].some((g) => RE_HECM.test(g)));
-  const lender = (rev[0] && rev[0].ge.find((g) => REV.test(g))) || "HECM (beneficiario HUD)";
-  return { origen: hecm[hecm.length - 1].dt, fechasHecm: [...new Set(hecm.map((x) => x.dt))], lender: lender.replace(/\s+BFC$/, ""), docHecm: hecm.map((x) => x.doc),
-    asignadaHud: asgt.length ? asgt[0].dt : "", recon: recon.map((x) => x.dt), subst: subst.map((x) => `${x.doc} (${x.dt})`),
-    celink: celink.length > 0, celinkDocs: celink.map((x) => `${x.doc} ${x.ty}`).slice(0, 3), probate: probateDe(dueno, filas) };
-}
 // ---------- Corre en la página de Propwire (mundo de la página): escuchar la respuesta de la búsqueda ----------
 function hrEscuchar() {
   if (window.__hrHook) { window.__hrCap = []; return true; }
@@ -616,15 +532,16 @@ async function ubicarEnBV(c) {
   return { error: total ? `no salió nadie que encaje en BeenVerified (${consultas.length} búsqueda(s) por nombre)` : "BeenVerified no dio resultados para ningún nombre" };
 }
 
-// ---------- Paso 1c: casos que Prope sacó de Properant ----------
+// ---------- Paso 1c: casos que Prope sacó del registro del condado (o, antes, de Properant) ----------
 // Misma casa = mismo número y misma primera palabra de la calle ("20581 Sycamore Dr" = "20581 SYCAMORE DR")
 const mismaCasa = (a, b) => { const n = (x) => String(x || "").toUpperCase().replace(/[^A-Z0-9 ]/g, " ").split(/\s+/).filter(Boolean); const x = n(a), y = n(b); return !!x[0] && x[0] === y[0] && (x[1] || "") === (y[1] || ""); };
 async function traerDeProperant(hasta) {
   const { prCasos = {}, prConfig = {} } = await chrome.storage.local.get(["prCasos", "prConfig"]);
-  const nuevos = Object.values(prCasos).filter((p) => p.activo !== false && (p.hecm || prConfig.conRuido) && !p.pasadoAHeri && p.dueno && p.street);
+  const nuevos = Object.values(prCasos).filter((p) => p.activo !== false && (p.hecm || prConfig.conRuido) && !p.pasadoAHeri && p.dueno && (p.street || p.fuente === "registro"));
+  const deDonde = (p) => (p.fuente === "registro" ? "registro del condado" : "Properant");
   if (!nuevos.length) return 0;
   await ponerPasos({ paso: 1 });
-  svLog && svLog(`Heri: Prope me pasó ${nuevos.length} caso(s) de Properant. Los reviso en el registro.`);
+  svLog && svLog(`Heri: Prope me pasó ${nuevos.length} caso(s). Los reviso en el registro.`);
   const { hrRec = {} } = await chrome.storage.local.get("hrRec");
   let n = 0, i = 0;
   const refrescar = []; // ya estaban en el brazo: solo se les actualiza la ficha (no se vuelven a buscar)
@@ -634,8 +551,8 @@ async function traerDeProperant(hasta) {
     const prev = hrRec[p.dueno];
     let res = prev && Date.now() - prev.t < REC_VIGENCIA && !(prev.res && prev.res.probate === undefined) ? prev.res : undefined;
     if (res === undefined && tokens(p.dueno).length >= 2) {
-      ver(`Paso 1c · Registro: revisando a ${p.dueno} (Properant, ${i} de ${nuevos.length})…`);
-      window.robot && robot.set("trabajando", `Paso 1c: revisando en el registro a ${p.dueno} (de Properant)…`);
+      ver(`Paso 1c · Registro: revisando a ${p.dueno} (${deDonde(p)}, ${i} de ${nuevos.length})…`);
+      window.robot && robot.set("trabajando", `Paso 1c: revisando en el registro a ${p.dueno} (de Prope)…`);
       try { const h = await historialDe(p.dueno, hasta); res = clasificar(p.dueno, h.filas); hrRec[p.dueno] = { t: Date.now(), res }; await chrome.storage.local.set({ hrRec }); }
       catch (e) { res = null; }
       await pausaRec();
@@ -646,7 +563,7 @@ async function traerDeProperant(hasta) {
     // ¿Ya tengo este caso? Con el mismo nombre, o con el mismo apellido y nombre (y la misma casa, si ya la sé)
     const llaves = Object.keys(hrCasos);
     const llave = hrCasos[p.dueno] ? p.dueno
-      : llaves.find((k) => esDe(k, [p.dueno]) && esDe(p.dueno, [k]) && (!hrCasos[k].street || mismaCasa(hrCasos[k].street, p.street))) || p.dueno;
+      : llaves.find((k) => esDe(k, [p.dueno]) && esDe(p.dueno, [k]) && (!hrCasos[k].street || !p.street || mismaCasa(hrCasos[k].street, p.street))) || p.dueno;
     const c = hrCasos[llave] || { t: Date.now(), estado: "registro" };
     // El mismo caso guardado antes con otro nombre (p. ej. el del Estate en vez del nombre del aviso): se junta y se borra el repetido
     for (const k of llaves) {
@@ -654,7 +571,7 @@ async function traerDeProperant(hasta) {
       if (k === llave || !x.prop || x.prop.id !== p.id) continue;
       if (x.estado === "brazo") c.estado = "brazo";
       delete hrCasos[k];
-      svLog && svLog(`Heri: “${k}” y “${llave}” son el mismo caso (${p.street}); lo dejo como ${llave}.`);
+      svLog && svLog(`Heri: “${k}” y “${llave}” son el mismo caso${p.street ? ` (${p.street})` : ""}; lo dejo como ${llave}.`);
     }
     if (res && res.recon && res.recon.length) { // el registro dice que esa hipoteca inversa ya se pagó
       pp.pasadoAHeri = Date.now(); pp.heriNota = "pagada en el registro (reconveyance)"; pc[p.id] = pp;
@@ -663,32 +580,33 @@ async function traerDeProperant(hasta) {
     const base = res || (c.origen ? c : null); // lo que diga el registro, de ahora o de antes
     // Lender: el del registro; si no, el de la hipoteca inversa en Properant (el "foreclosing lender" a veces es el trustee)
     const revLender = ((p.hipotecas || []).find((h) => /reverse|hecm/i.test(h.tipo) && h.lender && !/HOUSING|\bHUD\b|COMMISSIONER|UNITED STATES/i.test(h.lender)) || {}).lender || "";
-    const lender = (base && base.lender) || revLender || p.fcLender || "HECM (Properant)";
+    const lender = (base && base.lender) || p.lender || revLender || p.fcLender || `HECM (${deDonde(p)})`;
     let cl = celinkDe(base || { lender });
-    if (!cl.celink && p.pasoAHud) cl = { celink: true, celinkMotivo: "pasó a HUD (Properant): Celink administra las HECM de HUD" };
+    if (!cl.celink && p.pasoAHud) cl = { celink: true, celinkMotivo: `pasó a HUD (${deDonde(p)}): Celink administra las HECM de HUD` };
     const etapaNts = /auction|sale|trustee/i.test(p.etapa || "");
     // ¿BeenVerified dijo que falleció? (en lo guardado antes de esta versión solo se sabe si se buscó a sus familiares)
     const bv = c.fallecidoBV !== undefined ? !!c.fallecidoBV : (c.prop ? c.parientes !== undefined && !!c.fallecido : !!c.fallecido);
     Object.assign(c, { dueno: llave, todos: [...new Set([...(c.todos || []), ...(p.todos || [])])].slice(0, 6), ...(res || {}), lender, celink: cl.celink, celinkProbable: !!cl.probable, celinkMotivo: cl.celinkMotivo,
-      nod: /^\d/.test(c.nod || "") ? c.nod : (p.avisoMdy && !etapaNts ? `Properant (${p.avisoMdy})` : c.nod || ""),
-      nts: /^\d/.test(c.nts || "") ? c.nts : (etapaNts ? `Properant (${p.subastaMdy ? "remate " + p.subastaMdy : p.avisoMdy})` : c.nts || ""),
+      nod: /^\d/.test(c.nod || "") ? c.nod : p.nodRec || (p.fuente !== "registro" && p.avisoMdy && !etapaNts ? `Properant (${p.avisoMdy})` : c.nod || ""),
+      nts: /^\d/.test(c.nts || "") ? c.nts : p.ntsRec || (p.fuente !== "registro" && etapaNts ? `Properant (${p.subastaMdy ? "remate " + p.subastaMdy : p.avisoMdy})` : c.nts || ""),
       aviso: c.aviso || p.avisoMdy || "", subasta: p.subastaMdy || c.subasta || "", monto: c.monto || (p.saldo ? `$${Math.round(p.saldo).toLocaleString("en-US")}` : ""),
-      prop: { id: p.id, etapa: p.etapa, trustee: p.trustee, trusteeTel: p.trusteeTel, herederos: p.herederos || [], senalesEn: p.senalesEn || [], motivo: p.motivo, publicAdmin: !!p.publicAdmin, valor: p.valor || "", saldo: p.saldo || "", puja: p.puja || "", subastaPasada: !!p.subastaPasada },
+      prop: { id: p.id, fuente: p.fuente || "properant", etapa: p.etapa, trustee: p.trustee, trusteeTel: p.trusteeTel, herederos: p.herederos || [], senalesEn: p.senalesEn || [], motivo: p.motivo, publicAdmin: !!p.publicAdmin, valor: p.valor || "", saldo: p.saldo || "", puja: p.puja || "", subastaPasada: !!p.subastaPasada },
       fallecidoProp: !!p.fallecido, fallecidoPor: p.fallecidoPor || "", fallecidoBV: bv, fallecido: bv || !!p.fallecido });
     // Domicilio: Properant tiene la casa con la hipoteca inversa y el aviso; gana sobre uno de BeenVerified sin confirmar
-    if (!c.street || (!c.domConfirmado && !mismaCasa(c.street, p.street))) {
+    if (p.street && (!c.street || (!c.domConfirmado && !mismaCasa(c.street, p.street)))) {
       if (c.street && c.estado === "brazo") { svLog && svLog(`Heri: ${llave}: BeenVerified me había dado ${c.dir}, pero la hipoteca inversa está en ${p.street}, ${p.city} (Properant). Mando el domicilio correcto.`); c.estado = "ubicada"; }
       Object.assign(c, { street: p.street, city: p.city, zip: p.zip, dir: `${p.street}, ${p.city}, CA ${p.zip}` });
     }
-    if (mismaCasa(c.street, p.street)) c.domConfirmado = true;
+    if (p.street && mismaCasa(c.street, p.street)) c.domConfirmado = true;
     if (c.estado === "brazo") refrescar.push(c);
+    else if (!p.street && !c.street) c.estado = c.estado === "sinDomicilio" ? c.estado : "registro"; // del registro: sin domicilio todavía → BeenVerified (paso 2)
     else c.estado = (!cfg.soloCelink || c.celink) && cfg.herederos !== false && !c.bvIntento ? "registro" : "ubicada"; // Celink: una pasada por BeenVerified en ESA casa (¿vive el dueño? familia); lo demás no gasta BeenVerified
     hrCasos[llave] = c;
     await chrome.storage.local.set({ hrCasos });
-    pp.pasadoAHeri = Date.now(); pp.heriNota = res ? "HECM en el registro" : "sin trust deed de HECM a ese nombre en el registro (se queda por Properant)";
+    pp.pasadoAHeri = Date.now(); pp.heriNota = res ? "HECM en el registro" : `sin trust deed de HECM a ese nombre en el registro (se queda por ${deDonde(p)})`;
     pc[p.id] = pp; await chrome.storage.local.set({ prCasos: pc });
     n++;
-    decir(`De Properant: ${llave} · ${p.street}, ${p.city} · ${lender} · ${cl.celink ? "Celink: " : ""}${cl.celinkMotivo}${p.fallecido ? " · sucesión: " + (p.herederos || []).join(", ") : ""}.`);
+    decir(`De Prope (${deDonde(p)}): ${llave} · ${p.street ? `${p.street}, ${p.city}` : "domicilio: lo busco en BeenVerified"} · ${lender} · ${cl.celink ? "Celink: " : ""}${cl.celinkMotivo}${p.fallecido ? " · sucesión: " + (p.herederos || []).join(", ") : ""}.`);
     pintar();
   }
   if (refrescar.length) await domicilios("hecmInfo", { items: refrescar.map(itemDe) });
@@ -702,7 +620,7 @@ function itemDe(c) {
     dueno: c.dueno, nod: c.nod, nts: c.nts, subst: c.subst, asignadaHud: c.asignadaHud, origen: c.origen, celink: !!c.celink, celinkMotivo: c.celinkMotivo || "",
     fallecido: !!c.fallecido, ...(c.fallecidoBV !== undefined ? { fallecidoBV: !!c.fallecidoBV } : {}), fallecidoPor: c.fallecidoPor || "",
     domConfirmado: !!c.domConfirmado, probate: c.probate || null, parientes: c.parientes || [], parientesResto: c.parientesResto || [], parientesNota: c.parientesNota || "",
-    properant: c.prop ? { id: c.prop.id, etapa: c.prop.etapa, trustee: c.prop.trustee, trusteeTel: c.prop.trusteeTel, herederos: c.prop.herederos, senalesEn: c.prop.senalesEn || [], publicAdmin: !!c.prop.publicAdmin, valor: c.prop.valor || "", saldo: c.prop.saldo || "", puja: c.prop.puja || "", subastaPasada: !!c.prop.subastaPasada } : null,
+    properant: c.prop && c.prop.fuente !== "registro" ? { id: c.prop.id, etapa: c.prop.etapa, trustee: c.prop.trustee, trusteeTel: c.prop.trusteeTel, herederos: c.prop.herederos, senalesEn: c.prop.senalesEn || [], publicAdmin: !!c.prop.publicAdmin, valor: c.prop.valor || "", saldo: c.prop.saldo || "", puja: c.prop.puja || "", subastaPasada: !!c.prop.subastaPasada } : null,
     avisoOtro: c.avisoOtro || "", preNod: !!c.preNod, muerte: c.muerte || "" } };
 }
 async function mandarAlBrazo() {
@@ -737,7 +655,7 @@ async function hrPestanaPR() {
   return t.id;
 }
 async function ubicarEnProperant() {
-  if (!window.PR) return 0;
+  if (!window.PR || !cfg.usarProperant) return 0; // v1.119.0: Prope ya no usa Properant; solo si se prende a mano (hrConfig.usarProperant)
   const { hrCasos = {} } = await chrome.storage.local.get("hrCasos");
   const lista = Object.values(hrCasos).filter((c) => !c.street && (!cfg.soloCelink || c.celink) && tokens(c.dueno).length >= 2 && !(c.prIntento && Date.now() - c.prIntento < 7 * 864e5));
   if (!lista.length) return 0;
@@ -777,7 +695,7 @@ async function marcarOtroPrestamo() {
   const refrescar = [];
   for (const p of Object.values(prCasos)) {
     if (p.activo === false || p.hecm !== false || !p.dueno) continue;
-    const k = Object.keys(hrCasos).find((x) => esDe(x, [p.dueno]) && esDe(p.dueno, [x]) && (!hrCasos[x].street || mismaCasa(hrCasos[x].street, p.street)));
+    const k = Object.keys(hrCasos).find((x) => esDe(x, [p.dueno]) && esDe(p.dueno, [x]) && (!hrCasos[x].street || !p.street || mismaCasa(hrCasos[x].street, p.street)));
     const c = k && hrCasos[k];
     if (!c || c.avisoOtro) continue;
     c.avisoOtro = `el remate es de otro préstamo (${p.fcLender || "otro acreedor"}), no de la hipoteca inversa`;
@@ -852,11 +770,11 @@ async function trabajar(aMano, opts = {}) {
     }
     if (parar) { decir(`Detenido en el paso 1 (revisé ${revisados} de ${duenos.size} dueños; ${hecmN} con hipoteca inversa).`); return; }
 
-    // ---- Paso 1c: lo que Prope sacó de Properant ----
+    // ---- Paso 1c: lo que Prope sacó del registro del condado ----
     const deProp = await traerDeProperant(hasta);
     if (deProp) hecmN += deProp;
     alBrazoN += await mandarAlBrazo(); // los que ya tienen domicilio no esperan a BeenVerified
-    if (parar) { decir(`Detenido en el paso 1 (Properant).`); return; }
+    if (parar) { decir(`Detenido en el paso 1 (casos de Prope).`); return; }
 
     { // los casos guardados antes de la regla de Celink se vuelven a evaluar
       const { hrCasos = {} } = await chrome.storage.local.get("hrCasos");
@@ -864,7 +782,7 @@ async function trabajar(aMano, opts = {}) {
       await chrome.storage.local.set({ hrCasos });
     }
     await marcarOtroPrestamo();
-    // ---- Paso 2a: la casa en Properant ----
+    // ---- Paso 2a: la casa en Properant (apagado: solo con hrConfig.usarProperant) ----
     await ponerPasos({ paso: 2 });
     if (await ubicarEnProperant()) { await traerDeProperant(hasta); alBrazoN += await mandarAlBrazo(); }
     // ---- Paso 2: BeenVerified (en la casa ya conocida, o por nombre si nadie la tiene) ----
@@ -966,7 +884,7 @@ async function pintar() {
     if (a.lofty === "si") return " · ya estaba en Lofty";
     return a.bvSearched ? " · herederos buscados" : a.lofty === "no" ? (a.via === "wb" ? " · con Wibi 3" : " · con Veri 3") : " · en Chequi 3";
   };
-  $("lista").innerHTML = c.map((x) => `<li><b>${esc(x.dueno)}</b> ${x.preNod ? `<span class="tag" title="${esc(x.muerte || "")}">antes del NOD</span> ` : ""}${x.prop ? `<span class="tag gris" title="${esc((x.prop.herederos || []).join(" · ") || "de Properant")}">Properant</span> ` : ""}${x.celink ? `<span class="tag" title="${esc(x.celinkMotivo || "")}">Celink${x.celinkProbable ? "?" : ""}</span>` : `<span class="tag gris" title="servicer sin confirmar">${esc(corto(x.lender))}</span>`}
+  $("lista").innerHTML = c.map((x) => `<li><b>${esc(x.dueno)}</b> ${x.preNod ? `<span class="tag" title="${esc(x.muerte || "")}">antes del NOD</span> ` : ""}${x.prop ? `<span class="tag gris" title="${esc((x.prop.herederos || []).join(" · ") || (x.prop.fuente === "registro" ? "de Prope (registro del condado)" : "de Properant"))}">${x.prop.fuente === "registro" ? "Prope" : "Properant"}</span> ` : ""}${x.celink ? `<span class="tag" title="${esc(x.celinkMotivo || "")}">Celink${x.celinkProbable ? "?" : ""}</span>` : `<span class="tag gris" title="servicer sin confirmar">${esc(corto(x.lender))}</span>`}
     <small>${x.dir ? esc(x.dir) : "<i>sin domicilio todavía</i>"}${x.dir ? (x.domConfirmado ? " ✓" : " (sin confirmar)") : ""}${x.fallecido ? " · dueño fallecido" : ""}${x.probate && x.probate.abierto ? " · probate en el registro" : x.probate && (x.probate.representantes.length || x.probate.docs.length) ? " · docs de sucesión" : ""}${x.probate && x.probate.familia.length ? ` · familia: ${esc(x.probate.familia.slice(0, 2).join(", "))}` : ""}${(x.telsDueno || []).length ? ` · ${esc(x.telsDueno.map((t) => `(${t.num.slice(0, 3)}) ${t.num.slice(3, 6)}-${t.num.slice(6)}${t.tipo ? " " + t.tipo : ""}`).join(", "))}` : ""}${x.estado === "porNombre" && (x.otrosDoms || []).length ? ` · otros domicilios en CA: ${esc(x.otrosDoms.join(" / "))}` : ""}${(x.parientes || []).length ? ` · ${esc(x.parientes.filter((p) => p.vivo !== false).map((p) => `${p.nombre.split(" ")[0]} (${p.relEs}${p.tels.length ? " " : ""})`).join(", ") || "familiares fallecidos")}` : ""} · ${esc(ETIQ[x.estado] || x.estado)}${esc(enBrazo(x))}</small>
     <small>${esc([x.nod && `NOD ${x.nod}`, x.nts && `NTS ${x.nts}`, x.origen && `HECM desde ${x.origen}`, x.asignadaHud && `pasó a HUD ${x.asignadaHud}`, x.subst && x.subst.length && `Substitution ${x.subst.join(", ")}`, x.monto && `debe ${x.monto}`].filter(Boolean).join(" · "))}</small></li>`).join("");
 }
