@@ -1,177 +1,197 @@
 // =====================================================================
-// Prope: hipotecas inversas en ejecución en Orange County, desde Properant.
-// · Usa la sesión de Properant que ya está abierta en el navegador (no crea
-//   cuentas ni mete contraseñas). Búsqueda: county Orange + foreclosure activo
-//   + primer préstamo Reverse mortgage. NUNCA usa el skip trace de Properant.
-// · Properant cuenta cada propiedad que entrega (lista y ficha) contra un tope
-//   de consultas: las fichas ya leídas no se vuelven a abrir hasta que toca
-//   (con remate, cada día; las demás, cada semana) y Prope se detiene si el
-//   tope está por acabarse.
-// · ¿La ejecución es de la hipoteca inversa? Si es el único préstamo abierto,
-//   sí, aunque el aviso salga a nombre de un banco o del trustee (suele ser el
-//   lender original o el fideicomiso que la compró). Solo se quita cuando hay
-//   OTRO préstamo abierto y el aviso es de ese otro acreedor, o es del HOA.
-// · Dueño = el nombre del AVISO (borrower): así lo indexa el registro del
-//   condado (APELLIDO NOMBRE). El título puede estar ya a nombre de otra
-//   persona, de un trust o del Public Administrator.
-// · Sucesión: solo cuentan los documentos de muerte POSTERIORES a la hipoteca
-//   inversa (los anteriores o del mismo día son del cónyuge que murió antes de
-//   que el dueño actual la sacara) y el título a nombre de Estate / Public
-//   Administrator. Si en el "Affidavit of Death" el que queda es el mismo
-//   dueño, murió un co-dueño, no él.
-// · Guarda en prCasos y le pide a Heri que los procese (registro → Celink →
-//   herederos → brazo HECM). Heri es el único que escribe hrCasos.
+// Prope: hipotecas inversas en ejecución en Orange County, desde el REGISTRO DEL CONDADO (v1.119.0).
+// · Fuente: Clerk-Recorder de Orange County (cr.occlerkrecorder.gov, el registro oficial y gratis del condado).
+//   Ya NO usa Properant.
+// · Lee los avisos grabados en los últimos N días: Notice of Default, Notice of Trustee Sale y Notice of Sale.
+// · Dueño = el nombre del AVISO (así lo indexa el registro: APELLIDO NOMBRE). Se saltan compañías, bancos y HOAs.
+// · Busca a cada dueño en el registro y se queda con los que tienen hipoteca inversa (trust deed a favor de HUD
+//   "U S A HOUSING & URBAN DEV" o de un lender de hipotecas inversas) SIN reconveyance después (registro-oc.js).
+// · Si el aviso es de un HOA, no es de la hipoteca inversa: se marca "otro acreedor".
+// · Sucesión: solo cuentan documentos de muerte/probate POSTERIORES a la hipoteca inversa y el Estate a nombre
+//   del dueño (los anteriores son del cónyuge que murió antes).
+// · El registro no da el domicilio: Heri lo busca (BeenVerified) cuando recibe el caso.
+// · Todo a ritmo humano (pausa entre consultas). Comparte con Heri la memoria de dueños ya revisados (hrRec, 30 días).
+// · Guarda en prCasos y le pide a Heri que los procese. Heri es el único que escribe hrCasos.
 // =====================================================================
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const ver = (t) => { $("status").textContent = t; };
 const decir = (t, nivel) => { ver(t); window.svLog && svLog(t, nivel); };
-const PR_URL = "https://properant.com/dashboard";
-const FILTROS = { prefc: "any", loan_type: "reverse", county: ["06059"] }; // 06059 = Orange County
-const LECTURA = 2;       // versión de la lectura/clasificación: al subirla, cada ficha se vuelve a leer una vez
-const CADA_DIAS = 3;     // "Buscar solo": Properant va semanas atrás del registro; diario no aporta y gasta consultas
-const CUPO_MINIMO = 150; // si a Properant le quedan menos consultas que esto, Prope ya no abre fichas
+const { REC_URL, TIPOS_AVISO, hrRecPedir, fecha, tokens, EMPRESA, nombreDueno, clasificar } = window.RegOC; // registro-oc.js
+const LECTURA = 3;       // v3 = registro del condado (v2 era Properant)
+const CADA_DIAS = 3;     // "Buscar solo" cada 3 días
+const REC_VIGENCIA = 30 * 864e5; // un dueño ya revisado en el registro no se vuelve a buscar en 30 días (misma memoria que Heri)
 const HORA = 3600e3;
-let cfg = { max: 100, pausa: 3, pasarHeri: true, conRuido: false, auto: false }, corriendo = false, parar = false;
+const HOA = /HOMEOWNERS|\bHOA\b|OWNERS ASS(OCIATION|N)|COMMUNITY ASS(OCIATION|N)|MAINTENANCE ASS|CONDOMINIUM|LAGUNA (HILLS|WOODS) MUTUAL/i;
+let cfg = { dias: 30, max: 60, pausa: 4, pasarHeri: true, auto: false }, corriendo = false, parar = false;
 
 async function cargarCfg() {
   const { prConfig = {} } = await chrome.storage.local.get("prConfig");
   cfg = { ...cfg, ...prConfig };
-  $("max").value = cfg.max; $("pausa").value = cfg.pausa; $("pasarHeri").checked = cfg.pasarHeri !== false; $("conRuido").checked = !!cfg.conRuido; $("auto").checked = !!cfg.auto;
+  if (!prConfig.registro) cfg = { ...cfg, max: 60, pausa: 4 }; // venía de Properant: valores del registro
+  $("dias").value = cfg.dias; $("max").value = cfg.max; $("pausa").value = cfg.pausa; $("pasarHeri").checked = cfg.pasarHeri !== false; $("auto").checked = !!cfg.auto;
 }
 function guardarCfg() {
-  cfg = { max: Math.max(1, Math.min(200, parseInt($("max").value, 10) || 100)), pausa: Math.max(1, Math.min(30, parseInt($("pausa").value, 10) || 3)),
-    pasarHeri: $("pasarHeri").checked, conRuido: $("conRuido").checked, auto: $("auto").checked };
-  $("max").value = cfg.max; $("pausa").value = cfg.pausa;
+  cfg = { registro: true, dias: Math.max(7, Math.min(120, parseInt($("dias").value, 10) || 30)), max: Math.max(1, Math.min(200, parseInt($("max").value, 10) || 60)),
+    pausa: Math.max(2, Math.min(30, parseInt($("pausa").value, 10) || 4)), pasarHeri: $("pasarHeri").checked, auto: $("auto").checked };
+  $("dias").value = cfg.dias; $("max").value = cfg.max; $("pausa").value = cfg.pausa;
   chrome.storage.local.set({ prConfig: cfg });
 }
-["max", "pausa", "pasarHeri", "conRuido", "auto"].forEach((id) => ($(id).onchange = () => { guardarCfg(); pintar(); }));
+["dias", "max", "pausa", "pasarHeri", "auto"].forEach((id) => ($(id).onchange = () => { guardarCfg(); pintar(); }));
 
-// ---------- Corre en la página de Properant (mundo de la página): búsqueda + fichas ----------
-async function prBuscar(filtros, pmin, pmax, max, saltar, cupoMinimo) {
-  const esp = (ms) => new Promise((r) => setTimeout(r, ms));
-  if (!/properant\.com$/i.test(location.hostname)) return { error: "la pestaña no está en Properant" };
-  const esJson = (r) => /json/i.test(r.headers.get("content-type") || "");
-  let r;
-  try { r = await fetch("/api/properties/filter", { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ filters: filtros, limit: 200 }) }); }
-  catch (e) { return { error: "Properant no respondió" }; }
-  if (r.status === 401 || r.status === 403 || /login/i.test(r.url) || !esJson(r)) return { sesion: true };
-  if (r.status === 429) return { lento: true };
-  if (!r.ok) return { error: `Properant respondió ${r.status}` };
-  const j = await r.json();
-  const lista = j.properties || [];
-  const cupo = j.budget && typeof j.budget.remaining === "number" ? { usadas: j.budget.used, tope: j.budget.cap, quedan: j.budget.remaining } : null;
-  const items = [];
-  let leidas = 0, sinCupo = false, lento = false;
-  for (const p of lista) {
-    if (window.__prParar) break;
-    if (leidas >= max) break;
-    if (saltar.includes(String(p.property_id))) continue; // ficha leída hace poco
-    if (cupo && cupo.quedan - leidas < cupoMinimo) { sinCupo = true; break; }
-    if (leidas) await esp(pmin + Math.random() * (pmax - pmin));
-    leidas++;
-    window.__prAvance = { leidas, total: lista.length, dir: p.address };
-    let d = null;
-    try { const x = await fetch("/api/properties/" + encodeURIComponent(p.property_id), { credentials: "include" }); if (x.status === 429) { lento = true; break; } if (x.ok && esJson(x)) d = await x.json(); } catch (e) {}
-    if (!d || !d.property) { items.push({ id: String(p.property_id), street: p.address, city: p.city, zip: p.zip, owner: p.owner_name || "", error: true }); continue; }
-    const P = d.property, fc = d.foreclosure || {}, o = P.owner || {};
-    const liens = P.liens || {}, sh = P.sales_history || {};
-    items.push({
-      id: String(P.property_id), apn: P.apn || "", street: P.address, city: P.city, zip: P.zip,
-      owner: o.name || P.owner_name || "", owner2: o.name2 || "", borrower: fc.borrower_name || "",
-      ocupada: o.owner_occupied !== false, ausente: !!o.is_absentee, vacante: !!P.vacant,
-      etapa: fc.stage_label || "", nod: fc.nod_recording_date || "", aviso: fc.recording_date || fc.nod_recording_date || "",
-      subasta: fc.auction_date || "", subastaPasada: !!fc.auction_date_passed, estadoRemate: fc.sale_status || "", fcLender: fc.current_lender || fc.original_lender || "",
-      trustee: fc.trustee_name || "", trusteeTel: fc.trustee_phone || "", trusteeNum: fc.trustee_sale_number || "",
-      saldo: fc.unpaid_balance || "", puja: fc.auction_min_bid || "",
-      hipotecas: (liens.mortgages || []).filter((m) => !m.released).map((m) => ({ pos: m.position, lender: m.lender || "", actual: m.current_lender || "", tipo: m.loanType || "", monto: m.amount || "", fecha: m.recordingDate || "" })),
-      docs: (sh.transactions || []).slice(0, 40).map((t) => ({ fecha: t.date || "", tipo: t.type || "", grantee: t.grantee || "" })),
-      valor: P.estimated_value || "",
-    });
-  }
-  return { total: lista.length, enLista: lista.map((p) => String(p.property_id)), items, cupo, sinCupo, lento, leidas };
-}
-
-const { esHecmReal, sucesionDe, duenoDe, duenoActualDe, pasoAHud, mismoNombre, isoAmdy } = window.PR; // pr-clasif.js
-// Cada cuánto se vuelve a abrir una ficha: con remate programado, cada día; las demás, cada semana
-const frescura = (c) => (c.subasta && !c.subastaPasada ? 20 * HORA : 7 * 24 * HORA);
-
-// ---------- Pestaña de Properant (ventana del brazo HECM) ----------
+// ---------- Pestaña del registro (ventana del brazo HECM; la suya, aparte de la de Heri) ----------
 const corre = async (tab, func, args = [], world = "MAIN") => { const [r] = await chrome.scripting.executeScript({ target: { tabId: tab }, func, args, world }); return r && r.result; };
-async function pestanaPR() {
-  const { prTab } = await chrome.storage.local.get("prTab");
-  if (prTab) {
-    const t = await chrome.tabs.get(prTab).catch(() => null);
-    if (t && /properant\.com/.test(t.url || "")) {
-      const vid = await ventanaTrabajo("hecm");
+async function esperarCarga(id) { await sleep(700); for (let i = 0; i < 60; i++) { const x = await chrome.tabs.get(id).catch(() => null); if (!x || x.status === "complete") break; await sleep(400); } await sleep(1500); }
+async function pestanaRec() {
+  const { prRecTab } = await chrome.storage.local.get("prRecTab");
+  const vid = await ventanaTrabajo("hecm");
+  if (prRecTab) {
+    const t = await chrome.tabs.get(prRecTab).catch(() => null);
+    if (t) {
       if (t.windowId !== vid) await chrome.tabs.move(t.id, { windowId: vid, index: -1 }).catch(() => {});
-      return t.id;
+      if (/cr\.occlerkrecorder\.gov\/RecorderWorksInternet/i.test(t.url || "")) return t.id;
+      await chrome.tabs.update(t.id, { url: REC_URL }); await esperarCarga(t.id); return t.id; // se le acabó la sesión
     }
   }
-  const t = await abrirPestana(PR_URL, "hecm");
-  await chrome.storage.local.set({ prTab: t.id }); await sleep(2500);
+  const t = await abrirPestana(REC_URL, "hecm");
+  await chrome.storage.local.set({ prRecTab: t.id }); await sleep(2000);
   return t.id;
 }
+async function recPedir(body) {
+  for (let intento = 0; intento < 2; intento++) {
+    const tab = await pestanaRec();
+    const r = await corre(tab, hrRecPedir, [body]).catch((e) => ({ error: e.message }));
+    if (r && r.filas) return r.filas;
+    await sleep(4000);
+  }
+  throw new Error("el registro del condado no responde");
+}
+const mdy = (d) => `${String(d.getMonth() + 1).padStart(2, "0")}/${String(d.getDate()).padStart(2, "0")}/${d.getFullYear()}`;
+async function pausa() { const fin = Date.now() + cfg.pausa * 1000 * (1 + Math.random()); while (Date.now() < fin && !parar) await sleep(250); } // ritmo humano
+const NOMBRE_AVISO = { NOD: "Notice of Default", NTS: "Notice of Trustee Sale" };
+
+// Avisos de ejecución grabados en el registro entre dos fechas
+async function avisos(desde, hasta) {
+  const out = [];
+  for (const [id, nombre, corto] of TIPOS_AVISO) {
+    const base = `&FromDate=${desde}&ToDate=${hasta}&DocumentTypes=${id},&DocumentNames=${nombre},&ERetrievalGroup=1&SearchMode=3`;
+    const vistos = new Set();
+    for (let p = 1; p <= 60 && !parar; p++) {
+      ver(`Leyendo en el registro: ${corto === "NOD" ? "Notice of Default" : "avisos de remate (" + nombre + ")"}, página ${p}…`);
+      const filas = await recPedir(p === 1 ? base + "&IsNewSearch=true" : `PageNum=${p}` + base);
+      const nuevas = filas.filter((f) => !vistos.has(f.doc));
+      nuevas.forEach((f) => { vistos.add(f.doc); out.push({ ...f, tipo: corto }); });
+      if (nuevas.length < 20) break;
+      await pausa();
+    }
+    if (parar) break;
+    await pausa();
+  }
+  return out;
+}
+// Historial de un dueño en el registro (hasta 5 páginas)
+async function historial(dueno, hasta) {
+  const filas = [];
+  for (let p = 1; p <= 5 && !parar; p++) {
+    const base = `&PartyType=0&NameForSearch=${encodeURIComponent(dueno)}&AllowPartial=true&FromDate=01/01/1995&ToDate=${hasta}&ERetrievalGroup=1&SearchMode=1`;
+    const r = await recPedir(p === 1 ? base + "&IsNewSearch=true" : `PageNum=${p}` + base);
+    filas.push(...r);
+    if (r.length < 20) break;
+    await pausa();
+  }
+  return filas;
+}
+// Sucesión: documentos de muerte/probate POSTERIORES a la hipoteca inversa, o Estate a nombre del dueño
+function sucesion(res) {
+  const pb = (res && res.probate) || { docs: [], representantes: [], familia: [] };
+  const origen = res && res.origen ? fecha(res.origen) : null;
+  const despues = (pb.docs || []).filter((d) => !origen || fecha(d.dt) > origen);
+  const fallecido = !!(pb.abierto || pb.estado || despues.length);
+  return { fallecido, en: despues.map((d) => `${d.ty} ${d.dt}`).slice(0, 3).concat(pb.estado ? ["Estate a su nombre"] : []), herederos: [...(pb.representantes || []), ...(pb.familia || [])].slice(0, 4) };
+}
+const idDe = (dueno) => "oc:" + tokens(dueno).join("-");
+const isoDe = (s) => { const [m, d, y] = String(s).split("/"); return y ? `${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")}` : ""; };
 
 // ---------- Trabajo ----------
 async function trabajar(aMano) {
   if (corriendo) return;
   guardarCfg();
   corriendo = true; parar = false; $("run").disabled = true;
-  window.robot && robot.set("trabajando", "Buscando hipotecas inversas en ejecución en Properant…");
-  let mirar = null;
+  window.robot && robot.set("trabajando", "Leyendo los avisos de ejecución en el registro de Orange County…");
   try {
     await chrome.storage.local.set({ prUltima: Date.now() });
-    const tab = await pestanaPR();
-    const { prCasos = {} } = await chrome.storage.local.get("prCasos");
-    const saltar = Object.values(prCasos).filter((c) => c.v === LECTURA && c.leida && Date.now() - c.leida < frescura(c)).map((c) => c.id);
-    ver("Leyendo la búsqueda de Properant (Orange · foreclosure activo · Reverse mortgage)…");
-    await corre(tab, () => { window.__prParar = false; window.__prAvance = null; });
-    mirar = setInterval(async () => {
-      if (parar) await corre(tab, () => { window.__prParar = true; }).catch(() => {});
-      const a = await corre(tab, () => window.__prAvance).catch(() => null);
-      if (a) ver(`Leyendo fichas de Properant: ${a.leidas} · ${a.dir}…`);
-    }, 1500);
-    const r = await corre(tab, prBuscar, [FILTROS, cfg.pausa * 1000, cfg.pausa * 2000, cfg.max, saltar, CUPO_MINIMO]);
-    clearInterval(mirar); mirar = null;
-    if (!r) throw new Error("no pude correr en la pestaña de Properant");
-    if (r.sesion) { decir("Properant no me dejó entrar: inicia sesión en properant.com en la ventana HECM (o revisa si ya se acabó la prueba gratis) y dale otra vez a Prope.", "error"); window.robot && robot.set("error", "Properant pide iniciar sesión"); return; }
-    if (r.error) throw new Error(r.error);
-    for (const p of r.items || []) {
-      if (p.error) continue;
-      const c = prCasos[p.id] || { t: Date.now() };
-      const h = esHecmReal(p), su = sucesionDe(p), dueno = duenoDe(p);
-      const cambio = c.v !== LECTURA || c.etapa !== p.etapa || c.aviso !== p.aviso || c.subasta !== p.subasta || c.dueno !== dueno || c.hecm !== h.ok || !!c.fallecido !== su.fallecido;
-      Object.assign(c, p, { v: LECTURA, leida: Date.now(), activo: true, dueno, duenoActual: duenoActualDe(p), todos: [...new Set([p.borrower, p.owner, p.owner2].filter(Boolean))],
-        hecm: h.ok, dudoso: !!h.dudoso, motivo: h.motivo, herederos: su.es, senalesEn: su.en, fallecido: su.fallecido, fallecidoPor: su.fallecido ? su.en[0] || "" : "", publicAdmin: su.pa,
-        pasoAHud: pasoAHud(p), avisoMdy: isoAmdy(p.aviso), subastaMdy: isoAmdy(p.subasta) });
-      if (cambio) delete c.pasadoAHeri; // algo cambió (o es la lectura nueva): Heri lo vuelve a ver
-      prCasos[p.id] = c;
+    const hoyD = new Date(), desde = mdy(new Date(Date.now() - cfg.dias * 864e5)), hasta = mdy(hoyD);
+    const lista = await avisos(desde, hasta);
+    if (parar) { decir("Detenido mientras leía los avisos."); return; }
+    // Un caso por dueño (el nombre del aviso). Compañías, bancos y HOAs no.
+    const duenos = new Map();
+    for (const a of lista) {
+      const n = nombreDueno(a.gr); if (!n || tokens(n).length < 2 || EMPRESA.test(n)) continue;
+      const w = duenos.get(n) || { dueno: n, todos: [...a.gr], avisos: [] };
+      w.avisos.push(a); duenos.set(n, w);
     }
-    // Lo que ya no sale en la búsqueda dejó de estar en ejecución (se pagó, se canceló o se vendió)
-    if (r.enLista && r.enLista.length) for (const c of Object.values(prCasos)) c.activo = r.enLista.includes(c.id);
-    const todos = Object.values(prCasos).filter((c) => c.activo !== false);
-    const hecm = todos.filter((c) => c.hecm).length, her = todos.filter((c) => c.hecm && c.fallecido).length, ruido = todos.filter((c) => !c.hecm).length;
-    await chrome.storage.local.set({ prCasos, prResumen: { t: Date.now(), total: r.total || 0, leidas: r.leidas || 0, hecm, herederos: her, ruido, cupo: r.cupo ? { ...r.cupo, quedan: r.cupo.quedan - (r.leidas || 0) } : null } });
-    const nuevosHeri = Object.values(prCasos).filter((c) => c.activo !== false && (c.hecm || cfg.conRuido) && !c.pasadoAHeri).length;
-    let txt = `${parar ? "Detenido. " : "Listo: "}Properant tiene ${r.total || 0} en Orange con foreclosure activo y Reverse mortgage (abrí ${r.leidas || 0} ficha(s)). ${hecm} son de la hipoteca inversa (${her} con señal de sucesión) y ${ruido} las ejecuta otro acreedor.`;
-    if (r.lento) txt += " Properant pidió ir más lento: paré ahí; súbele la pausa entre fichas.";
-    if (r.sinCupo) txt += ` A Properant le quedan pocas consultas (${r.cupo ? r.cupo.quedan : "?"}): ya no abrí más fichas.`;
-    if (nuevosHeri) txt += cfg.pasarHeri ? ` Le paso ${nuevosHeri} a Heri.` : ` ${nuevosHeri} esperando a Heri (dale a Heri o prende "pasar a Heri").`;
-    decir(txt, r.lento || r.sinCupo ? "error" : undefined);
+    const { prCasos = {}, hrRec = {} } = await chrome.storage.local.get(["prCasos", "hrRec"]);
+    // Los de Properant ya no se actualizan: salen de la lista (Heri conserva lo que ya recibió)
+    for (const c of Object.values(prCasos)) if (c.fuente !== "registro") c.activo = false;
+    let revisados = 0, nuevosRegistro = 0;
+    for (const w of duenos.values()) {
+      if (parar) break;
+      const prev = hrRec[w.dueno];
+      let res = prev && Date.now() - prev.t < REC_VIGENCIA && !(prev.res && prev.res.probate === undefined) ? prev.res : undefined;
+      if (res === undefined) {
+        if (nuevosRegistro >= cfg.max) continue; // tope por vuelta: los demás en la próxima
+        nuevosRegistro++;
+        ver(`Revisando en el registro a ${w.dueno} (${nuevosRegistro} de hasta ${Math.min(cfg.max, duenos.size)})…`);
+        window.robot && robot.set("trabajando", `Revisando en el registro a ${w.dueno}…`);
+        res = clasificar(w.dueno, await historial(w.dueno, hasta));
+        hrRec[w.dueno] = { t: Date.now(), res };
+        const ks = Object.keys(hrRec); if (ks.length > 4000) ks.sort((a, b) => hrRec[a].t - hrRec[b].t).slice(0, ks.length - 4000).forEach((k) => delete hrRec[k]);
+        await chrome.storage.local.set({ hrRec });
+        await pausa();
+      }
+      revisados++;
+      if (!res || (res.recon && res.recon.length)) continue; // sin hipoteca inversa, o ya pagada
+      const id = idDe(w.dueno);
+      const nod = w.avisos.filter((a) => a.tipo === "NOD").sort((a, b) => fecha(b.dt) - fecha(a.dt))[0];
+      const nts = w.avisos.filter((a) => a.tipo === "NTS").sort((a, b) => fecha(b.dt) - fecha(a.dt))[0];
+      const ultimo = nts || nod;
+      const acreedor = [...new Set(w.avisos.flatMap((a) => a.ge))].join(" / ");
+      const hoa = w.avisos.length && w.avisos.every((a) => a.ge.some((g) => HOA.test(g)));
+      const su = sucesion(res);
+      const c = prCasos[id] || { t: Date.now() };
+      const etapa = NOMBRE_AVISO[ultimo.tipo];
+      const cambio = c.v !== LECTURA || c.etapa !== etapa || c.aviso !== isoDe(ultimo.dt) || !!c.fallecido !== su.fallecido || c.hecm !== !hoa;
+      Object.assign(c, { id, fuente: "registro", v: LECTURA, leida: Date.now(), activo: true, dueno: w.dueno, owner: w.dueno, todos: [...new Set(w.todos)].slice(0, 6),
+        street: "", city: "", zip: "", etapa, aviso: isoDe(ultimo.dt), avisoMdy: ultimo.dt, subasta: "", subastaMdy: "",
+        nodRec: nod ? `${nod.doc} (${nod.dt})` : "", ntsRec: nts ? `${nts.doc} (${nts.dt})` : "", fcLender: acreedor.slice(0, 120),
+        hecm: !hoa, dudoso: false, motivo: hoa ? `el aviso es del HOA (${acreedor.slice(0, 60)}), no de la hipoteca inversa` : `hipoteca inversa sin pagar en el registro (${res.lender}, desde ${res.origen})`,
+        lender: res.lender, pasoAHud: !!res.asignadaHud, herederos: su.herederos, senalesEn: su.en, fallecido: su.fallecido, fallecidoPor: su.fallecido ? su.en[0] || "" : "", publicAdmin: false });
+      if (cambio) delete c.pasadoAHeri; // algo cambió: Heri lo vuelve a ver
+      prCasos[id] = c;
+      await chrome.storage.local.set({ prCasos });
+      pintar();
+    }
+    const activos = Object.values(prCasos).filter((c) => c.activo !== false);
+    const hecm = activos.filter((c) => c.hecm).length, her = activos.filter((c) => c.hecm && c.fallecido).length, ruido = activos.filter((c) => !c.hecm).length;
+    const pendientes = [...duenos.keys()].filter((k) => !hrRec[k] || Date.now() - hrRec[k].t >= REC_VIGENCIA).length;
+    await chrome.storage.local.set({ prCasos, prResumen: { t: Date.now(), fuente: "registro", avisos: lista.length, duenos: duenos.size, revisados, hecm, herederos: her, ruido, pendientes, dias: cfg.dias } });
+    const nuevosHeri = activos.filter((c) => c.hecm && !c.pasadoAHeri).length;
+    let txt = `${parar ? "Detenido. " : "Listo: "}en el registro hay ${lista.length} aviso(s) de ejecución de los últimos ${cfg.dias} días (${duenos.size} dueños). ${hecm} tienen hipoteca inversa sin pagar (${her} con señal de sucesión)${ruido ? ` y ${ruido} son avisos del HOA` : ""}.`;
+    if (pendientes) txt += ` Me faltan ${pendientes} dueño(s) por revisar: siguen en la próxima vuelta.`;
+    if (nuevosHeri) txt += cfg.pasarHeri ? ` Le paso ${nuevosHeri} a Heri (él busca el domicilio y a la familia).` : ` ${nuevosHeri} esperando a Heri (dale a Heri o prende "pasar a Heri").`;
+    decir(txt);
     window.robot && robot.set(hecm ? "feliz" : "idle", txt);
     if (nuevosHeri && cfg.pasarHeri && !parar) pasarAHeri();
   } catch (e) {
     decir(`Prope falló: ${e.message}`, "error");
     window.robot && robot.set("error", e.message);
   } finally {
-    if (mirar) clearInterval(mirar);
     corriendo = false; $("run").disabled = false;
     pintar();
   }
 }
-// Heri vive en otro marco (Centro de Mando o panel lateral): se le pide que procese solo lo de Properant
+// Heri vive en otro marco (Centro de Mando o panel lateral): se le pide que procese solo lo de Prope
 function pasarAHeri() {
   try {
     const f = window.parent && window.parent.document.getElementById("f-hr");
@@ -183,26 +203,21 @@ function pasarAHeri() {
 }
 
 // ---------- Pantalla ----------
-const miles = (n) => `$${Math.round(n / 1000).toLocaleString("en-US")}K`;
 async function pintar() {
   const { prCasos = {}, prResumen = {} } = await chrome.storage.local.get(["prCasos", "prResumen"]);
   const c = Object.values(prCasos).filter((x) => x.activo !== false)
     .sort((a, b) => (b.hecm - a.hecm) || (!!b.fallecido - !!a.fallecido) || String(b.aviso).localeCompare(String(a.aviso)));
-  $("nTotal").textContent = prResumen.total || 0;
-  $("nRev").textContent = c.length;
+  $("nTotal").textContent = prResumen.fuente === "registro" ? prResumen.avisos || 0 : 0;
+  $("nRev").textContent = prResumen.fuente === "registro" ? `${prResumen.revisados || 0}/${prResumen.duenos || 0}` : "0";
   $("nHecm").textContent = c.filter((x) => x.hecm).length;
   $("nHer").textContent = c.filter((x) => x.hecm && x.fallecido).length;
   $("nRuido").textContent = c.filter((x) => !x.hecm).length;
   $("nHeri").textContent = c.filter((x) => x.pasadoAHeri).length;
-  const q = prResumen.cupo;
-  $("cupo").textContent = q ? `Consultas de Properant: quedan ${q.quedan} de ${q.tope} (cada propiedad de la lista y cada ficha cuenta una).` : "";
-  if (!c.length) { $("lista").innerHTML = `<li class="empty">Aquí salen las hipotecas inversas en ejecución que encuentre en Properant.</li>`; return; }
-  $("lista").innerHTML = c.map((x) => {
-    const debe = +x.saldo || +x.puja || 0, queda = debe && +x.valor ? +x.valor - debe : null;
-    return `<li style="${x.hecm ? "" : "opacity:.55"}"><b>${esc(x.street)}, ${esc(x.city)}</b> ${x.hecm ? (x.dudoso ? `<span class="tag gris">revisar</span>` : `<span class="tag">hipoteca inversa</span>`) : `<span class="tag gris">otro acreedor</span>`}${x.fallecido ? ` <span class="tag">sucesión</span>` : ""}${x.pasoAHud ? ` <span class="tag" title="la HECM pasó a HUD: Celink administra las de HUD">HUD → Celink</span>` : ""}${x.pasadoAHeri ? ` <span class="tag gris">con Heri</span>` : ""}
-    <small>${esc(x.dueno || x.owner)}${x.duenoActual && x.dueno && !mismoNombre(x.duenoActual, x.dueno) ? ` (título: ${esc(x.owner)})` : ""} · ${esc(x.etapa)}${x.avisoMdy ? " " + esc(x.avisoMdy) : ""}${x.subastaMdy ? ` · remate ${esc(x.subastaMdy)}${x.subastaPasada ? " (ya pasó: revisar si se vendió)" : ""}` : ""} · ${esc(x.motivo)}</small>
-    <small>${esc([x.trustee && `Trustee ${x.trustee}${x.trusteeTel ? " " + x.trusteeTel : ""}`, (x.herederos || []).join(" · "), debe ? `debe ${miles(debe)}${queda != null ? ` · vale ${miles(+x.valor)} · ${queda >= 0 ? "le quedarían " + miles(queda) : "debe " + miles(-queda) + " más de lo que vale"}` : ""}` : ""].filter(Boolean).join(" · "))}</small></li>`;
-  }).join("");
+  $("cupo").textContent = prResumen.pendientes ? `Faltan ${prResumen.pendientes} dueño(s) por revisar en el registro: siguen en la próxima vuelta.` : "";
+  if (!c.length) { $("lista").innerHTML = `<li class="empty">Aquí salen las hipotecas inversas con aviso de ejecución que encuentre en el registro del condado.</li>`; return; }
+  $("lista").innerHTML = c.map((x) => `<li style="${x.hecm ? "" : "opacity:.55"}"><b>${esc(x.dueno)}</b> ${x.hecm ? `<span class="tag">hipoteca inversa</span>` : `<span class="tag gris">HOA</span>`}${x.fallecido ? ` <span class="tag">sucesión</span>` : ""}${x.pasoAHud ? ` <span class="tag" title="la HECM pasó a HUD: Celink administra las de HUD">HUD → Celink</span>` : ""}${x.pasadoAHeri ? ` <span class="tag gris">con Heri</span>` : ""}
+    <small>${esc(x.etapa)} ${esc(x.avisoMdy || "")} · ${esc([x.nodRec && "NOD " + x.nodRec, x.ntsRec && "NTS " + x.ntsRec].filter(Boolean).join(" · "))} · ${esc(x.motivo)}</small>
+    <small>${esc([x.fcLender && "Aviso: " + x.fcLender, (x.senalesEn || []).join(" · "), (x.herederos || []).length && "Familia/representantes: " + x.herederos.join(", ")].filter(Boolean).join(" · "))}</small></li>`).join("");
 }
 $("run").onclick = () => trabajar(true);
 $("stop").onclick = () => { parar = true; ver("Parando…"); };
@@ -210,7 +225,7 @@ $("olvidar").onclick = async () => {
   const { prCasos = {} } = await chrome.storage.local.get("prCasos");
   for (const c of Object.values(prCasos)) delete c.pasadoAHeri;
   await chrome.storage.local.set({ prCasos });
-  ver("Listo: la próxima vez Heri vuelve a ver todas las de Properant."); pintar();
+  ver("Listo: la próxima vez Heri vuelve a ver todos los casos de Prope."); pintar();
 };
 chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && (ch.prCasos || ch.prResumen)) pintar(); });
 window.prTrabajar = trabajar; // Capi
