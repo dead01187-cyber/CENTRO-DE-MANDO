@@ -107,7 +107,7 @@
   const ETAPAS = [
     { n: 1, nombre: "Solo lectura", desc: "Agentes que solo leen: zonas (Radar, Termi), Propwire (Propi), Lofty (Chequi), Gmail (Zeta), reportes ya abiertos (Owny), Wibi sin cobrar y los de calidad. No cambian nada en ningún sistema." },
     { n: 2, nombre: "Escriben con tu control", desc: "Además: crean o cambian leads en Lofty (Lofti, Acti, Limpi), borradores en Gmail (Redi) y limpieza de archivos (Carpi)." },
-    { n: 3, nombre: "Gastan créditos", desc: "Además: BeenVerified, skip trace de Propwire, Properant y Heri (consultas con tope o con costo)." },
+    { n: 3, nombre: "Gastan créditos", desc: "Además: BeenVerified, skip trace de Propwire y Heri (consultas con tope o con costo)." },
     { n: 4, nombre: "Contacto", desc: "Además: SMS (Texi, Resi, Marki; siempre con la política de SMS y tu OK) y publicar en Teams (Timi)." },
   ];
   const etapaDe = (permisos = []) => Math.max(1, ...permisos.map((p) => NIVEL[p] || 1));

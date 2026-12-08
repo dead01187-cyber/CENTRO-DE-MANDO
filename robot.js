@@ -80,7 +80,7 @@
   ROBOTS.li = { nombre: "Limpi", rol: "Limpia todo el CRM (sellers y buyers)", color: "#e11d48", claro: "#fecdd3", oscuro: "#881337",
     mapa: [".....A......D.", ".....X......D.", "..XXXXXXXXX.D.", "..XLLLLLLLX.D.", "..XLWDLWDLX.D.", "..XLDDLDDLX.D.", 
            "..XLLLLLLLX.D.", "..XLLDDDLLX.D.", "..XXXXXXXXXXD.", "...XX...XX.RRR", "..XXXX.XXXXRRR", "...XX...XX.RRR", "..XX.....XX..."] };
-  ROBOTS.pr = { ...ROBOTS.hr, nombre: "Prope", rol: "Saca de Properant las HECM en ejecución (herederos)", color: "#a16207", claro: "#fef08a", oscuro: "#422006" };
+  ROBOTS.pr = { ...ROBOTS.hr, nombre: "Prope", rol: "Saca del registro del condado las HECM en ejecución (herederos)", color: "#a16207", claro: "#fef08a", oscuro: "#422006" };
   // Clones de la línea HECM (Heri): mismo robot, color ámbar
   ROBOTS.ch3 = { ...ROBOTS.ch, nombre: "Chequi 3", rol: "Revisa en Lofty las HECM de Heri", color: "#d97706", claro: "#fde68a", oscuro: "#78350f" };
   ROBOTS.bv3 = { ...ROBOTS.bv, nombre: "Veri 3", rol: "Busca en BeenVerified a los herederos (HECM)", color: "#ea580c", claro: "#fed7aa", oscuro: "#7c2d12" };

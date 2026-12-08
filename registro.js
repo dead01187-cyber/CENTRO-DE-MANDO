@@ -35,7 +35,7 @@
     te: R("Termi", "Califica las zonas de 0 a 100", "GEO", "termi.html", ["lee_web"]),
     pw: R("Propi", "Busca domicilios en Propwire", "GEO", "pw.html", ["lee_web"],
       [{ id: "buscar", desc: "Buscar una zona en Propwire y recolectar domicilios (entrada: zona, paginas, tope)", aprobacion: false, boton: "run" }]),
-    pr: R("Prope", "Saca de Properant las HECM en ejecución (herederos)", "GEO", "pr.html", ["lee_web", "gasta"]),
+    pr: R("Prope", "Saca del registro del condado las HECM en ejecución (herederos)", "GEO", "pr.html", ["lee_web"]),
     hr: R("Heri", "Busca HECM (Celink / HUD) con Notice of Default", "GEO", "hr.html", ["lee_web", "gasta"],
       [{ id: "buscar", desc: "Buscar hipotecas inversas en ejecución en Orange County (entrada: dias, tope)", aprobacion: false, boton: "run" }]),
     // ---- CRM: filtrar, enriquecer, subir y limpiar leads ----
