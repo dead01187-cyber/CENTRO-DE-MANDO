@@ -107,3 +107,14 @@ Unos **130 MB menos (−31 %)** que antes, sin quitar ninguna función. Si quier
 - `mando.js` — `pintarSvg()` arma las líneas al medir; `dibujarLazosN8n()` solo marca la activa y mueve los puntitos.
 - `mando-vidrio.css` — estilos de las líneas SVG y `will-change` solo al mover.
 - Prueba: `tests/e2e/mando-ligero.e2e.js` ("Mando ligero 3").
+
+---
+
+# Vidrio apagado de fábrica (v1.124.0)
+
+El desenfoque de las tarjetas (vidrio) ahora viene en **0**. Al actualizar, si tenías el vidrio guardado, se
+apaga **una sola vez** (`mandoVidrioApagado124`); después se respeta lo que elijas en **Fondo → Vidrio**.
+
+Medido en el Chromium de prueba (sin tarjeta gráfica): 286 → 280 MB en la extensión. En una Mac el desenfoque
+usa sobre todo memoria y trabajo de la tarjeta gráfica (proceso GPU), que esta prueba no mide; ahí el ahorro
+suele ser mayor y la pantalla se mueve más fluida.

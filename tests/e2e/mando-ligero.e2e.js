@@ -128,3 +128,19 @@ test("Mando ligero 3: las líneas entre robots son SVG (sin canvas grande), se i
     assert.deepEqual(amb.errores, []);
   } finally { await amb.cerrar(); }
 });
+
+test("Mando ligero 4: el vidrio guardado se apaga una sola vez (ahorra memoria) y después se respeta lo que elija el jefe", async () => {
+  const amb = await abrir({ storage: { rdConfig: { auto: false }, tiConfig: { auto: false }, mandoVidrioNivel: 45 } });
+  try {
+    const m = await amb.pagina("mando.html"); await m.waitForTimeout(2500);
+    const blur = () => m.evaluate(() => getComputedStyle(document.querySelector(".arbol .estacion")).backdropFilter);
+    assert.equal(await blur(), "none");
+    const g = await amb.leer(["mandoVidrioNivel", "mandoVidrioApagado124"]);
+    assert.equal(g.mandoVidrioNivel, 0); assert.equal(g.mandoVidrioApagado124, true);
+    await m.click("#b-fondo");
+    await m.fill("#vidrioNivel", "60"); await m.dispatchEvent("#vidrioNivel", "input"); await m.waitForTimeout(500);
+    await m.reload(); await m.waitForTimeout(2000);
+    assert.match(await blur(), /blur/);
+    assert.deepEqual(amb.errores, []);
+  } finally { await amb.cerrar(); }
+});

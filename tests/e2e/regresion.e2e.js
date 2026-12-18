@@ -326,8 +326,12 @@ test("Apariencia: el control de vidrio cambia la intensidad al instante, en 0 qu
   try {
     const m = await amb.pagina("mando.html"); await m.waitForTimeout(2500);
     const blur = () => m.evaluate(() => getComputedStyle(document.querySelector(".arbol .estacion")).backdropFilter);
-    assert.match(await blur(), /blur/);
+    // v1.124.0: de fábrica el vidrio viene apagado para ahorrar memoria.
+    assert.equal(await blur(), "none");
+    assert.equal(await m.evaluate(() => document.body.classList.contains("sin-vidrio")), true);
     await m.click("#b-fondo");
+    await m.fill("#vidrioNivel", "45"); await m.dispatchEvent("#vidrioNivel", "input"); await m.waitForTimeout(400);
+    assert.match(await blur(), /blur/);
     await m.fill("#vidrioNivel", "0"); await m.dispatchEvent("#vidrioNivel", "input"); await m.waitForTimeout(400);
     assert.equal(await blur(), "none");
     assert.equal(await m.evaluate(() => document.body.classList.contains("sin-vidrio")), true);

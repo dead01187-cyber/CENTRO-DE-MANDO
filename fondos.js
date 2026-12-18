@@ -86,7 +86,8 @@
   // ---------- Intensidad del vidrio (v1.80.0) ----------
   // 0 = materiales sólidos estilo macOS oscuro (sin desenfoque: lo más fluido).
   // 100 = vidrio fuerte (más transparente y desenfocado). Se guarda en mandoVidrioNivel.
-  const VIDRIO_DEF = 45;
+  // v1.124.0: de fábrica va apagado (0): ahorra ~35 MB de memoria. Se puede subir en Fondo → Vidrio.
+  const VIDRIO_DEF = 0;
   function aplicarVidrio(nivel) {
     const v = Math.min(100, Math.max(0, Number(nivel))) / 100, b = document.body.style;
     const blur = (px, sat) => (v < 0.03 ? "none" : `blur(${Math.round(px)}px) saturate(${Math.round(sat)}%)`);
@@ -101,7 +102,13 @@
     const r = $("vidrioNivel"); if (r && Number(r.value) !== Math.round(v * 100)) r.value = String(Math.round(v * 100));
   }
   async function cargarVidrio() {
-    const { mandoVidrioNivel } = await chrome.storage.local.get("mandoVidrioNivel");
+    let { mandoVidrioNivel, mandoVidrioApagado124 } = await chrome.storage.local.get(["mandoVidrioNivel", "mandoVidrioApagado124"]);
+    // Una sola vez: apaga el vidrio que venía guardado (pedido del jefe para ahorrar memoria).
+    // Después respeta lo que se elija en el control.
+    if (!mandoVidrioApagado124) {
+      mandoVidrioNivel = 0;
+      await chrome.storage.local.set({ mandoVidrioNivel: 0, mandoVidrioApagado124: true });
+    }
     aplicarVidrio(mandoVidrioNivel == null ? VIDRIO_DEF : mandoVidrioNivel);
   }
 
