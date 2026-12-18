@@ -56,15 +56,27 @@ async function api(path, opts = {}) {
 }
 
 // ---------- Configuración ----------
+// v1.120.0: Rayo siempre se presenta como Mark. En las plantillas no hay nombre del lead ({nombre}), así que se cambia todo;
+// en un texto ya armado solo donde se presenta ("this is Dan", "I'm Dan") o firma ("Best,\nDan").
+const TEXTOS_MARK = ["smsSeller", "smsBuyer", "emailAsunto", "emailCuerpo"];
+const comoMark = (s) => String(s || "").replace(/\b(Christopher|Daniel|Dan) Rubio-Novack\b/g, "Mark").replace(/\b(Christopher|Daniel|Dan)\b/g, "Mark");
+const firmaMark = (s) => String(s || "").replace(/\b(this is|I'm|I am|it's|It's) (Christopher|Daniel|Dan)( Rubio-Novack)?\b/g, "$1 Mark").replace(/(^|\n)(Christopher|Daniel|Dan)( Rubio-Novack)?(\s*\n|\s*$)/g, "$1Mark$4");
 const CAMPOS = ["modo", "cuenta", "fuentes", "smsSeller", "smsBuyer", "emailAsunto", "emailCuerpo"];
 const CHECKS = ["activo", "sms", "email", "marki"];
 async function cargar() {
   const { ryConfig = {}, ryTarjetas = {} } = await chrome.storage.local.get(["ryConfig", "ryTarjetas"]);
   cfg = { ...DEF, ...ryConfig }; tarjetas = ryTarjetas;
-  // Ahora se presenta como Mark (antes Christopher): actualiza los textos guardados
+  // Siempre se presenta como Mark (antes Christopher o Dan/Daniel): actualiza los textos guardados (SMS y correo)
   let cambio = false;
-  for (const k of ["smsSeller", "smsBuyer", "emailCuerpo"]) { const v = String(cfg[k] || "").replace(/Christopher Rubio-Novack/g, "Mark").replace(/\bChristopher\b/g, "Mark"); if (v !== cfg[k]) { cfg[k] = v; cambio = true; } }
+  for (const k of TEXTOS_MARK) { const v = comoMark(cfg[k]); if (v !== cfg[k]) { cfg[k] = v; cambio = true; } }
   if (cambio) await chrome.storage.local.set({ ryConfig: cfg });
+  // v1.120.0: las tarjetas que todavía no se mandan también (solo donde se presenta o firma: el nombre del lead no se toca)
+  let cambioT = false;
+  for (const t of Object.values(tarjetas)) {
+    if (!["por aprobar", "aprobado"].includes(t.estado)) continue;
+    for (const k of ["sms", "emailCuerpo"]) { const v = firmaMark(t[k]); if (t[k] && v !== t[k]) { t[k] = v; cambioT = true; } }
+  }
+  if (cambioT) await chrome.storage.local.set({ ryTarjetas: tarjetas });
   CAMPOS.forEach((k) => ($(k).value = cfg[k])); CHECKS.forEach((k) => ($(k).checked = !!cfg[k]));
   const { ryDonde = "extension" } = await chrome.storage.local.get("ryDonde");
   donde = ["extension", "sombra", "puente"].includes(ryDonde) ? ryDonde : "extension";
@@ -72,6 +84,7 @@ async function cargar() {
 }
 async function guardarCfg() {
   CAMPOS.forEach((k) => (cfg[k] = $(k).value.trim() || DEF[k])); CHECKS.forEach((k) => (cfg[k] = $(k).checked));
+  TEXTOS_MARK.forEach((k) => { cfg[k] = comoMark(cfg[k]); $(k).value = cfg[k]; }); // siempre Mark
   await chrome.storage.local.set({ ryConfig: cfg });
   if (donde !== "extension") await enviarConfig(); // Fase C: el puente usa la misma configuración
 }

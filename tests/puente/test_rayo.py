@@ -16,7 +16,7 @@ os.environ["NAVI_LLAVERO"] = "archivo"
 import arbitro as A  # noqa: E402
 import llavero as L  # noqa: E402
 import servicios as S  # noqa: E402
-from servicios.rayo import Rayo, tiempo, evaluar  # noqa: E402
+from servicios.rayo import Rayo, tiempo, evaluar, limpiar_config, firma_mark, DEF  # noqa: E402
 import lofty_falso as LF  # noqa: E402
 from test_puente import Base, EXT  # noqa: E402
 
@@ -181,6 +181,22 @@ class Utilidades(unittest.TestCase):
         self.assertIn("DNC", evaluar(lead(1, "9495550001", phoneConsentStates=["Do Not Text"]), DIA)["motivo"])
         self.assertIn("cannotText", evaluar(lead(1, "9495550001", cannotText=True), DIA)["motivo"])
         self.assertTrue(evaluar(lead(1, "9495550001", leadTypes=[2]), DIA)["comprador"])
+
+
+class SiempreMark(unittest.TestCase):
+    """v1.120.0: Rayo se presenta como Mark en el SMS y en el correo, aunque el texto guardado diga Dan o Daniel."""
+    def test_plantillas_guardadas_con_dan(self):
+        c = limpiar_config({"smsSeller": "Hi {nombre}, this is Dan with Rubio Real Estate.", "smsBuyer": "Hi {nombre}, this is Daniel Rubio-Novack.",
+                            "emailAsunto": "Dan from Rubio Real Estate", "emailCuerpo": "Hi {nombre},\n\nI'm Daniel with Rubio.\n\nBest,\nDan\nRubio Real Estate"}, DEF)
+        self.assertEqual(c["smsSeller"], "Hi {nombre}, this is Mark with Rubio Real Estate.")
+        self.assertEqual(c["smsBuyer"], "Hi {nombre}, this is Mark.")
+        self.assertEqual(c["emailAsunto"], "Mark from Rubio Real Estate")
+        self.assertNotIn("Dan", c["emailCuerpo"])
+        self.assertIn("Best,\nMark\nRubio", c["emailCuerpo"])
+
+    def test_texto_armado_no_toca_el_nombre_del_lead(self):
+        self.assertEqual(firma_mark("Hi Dan, this is Dan with Rubio Real Estate."), "Hi Dan, this is Mark with Rubio Real Estate.")
+        self.assertEqual(firma_mark("Hi Daniel,\n\nI'm Daniel.\n\nBest,\nDaniel\nRubio"), "Hi Daniel,\n\nI'm Mark.\n\nBest,\nMark\nRubio")
 
 
 class EndpointsRayo(Base):

@@ -124,6 +124,18 @@ def rellenar(txt, t):
     return s.strip()
 
 
+# v1.120.0: Rayo siempre se presenta como Mark (antes Christopher o Dan/Daniel), en el SMS y en el correo.
+# En las plantillas no hay nombre del lead ({nombre}): se cambia todo. En un texto ya armado, solo donde se presenta o firma.
+def como_mark(s):
+    s = re.sub(r"\b(Christopher|Daniel|Dan) Rubio-Novack\b", "Mark", str(s or ""))
+    return re.sub(r"\b(Christopher|Daniel|Dan)\b", "Mark", s)
+
+
+def firma_mark(s):
+    s = re.sub(r"\b(this is|I'm|I am|it's|It's) (Christopher|Daniel|Dan)( Rubio-Novack)?\b", r"\1 Mark", str(s or ""))
+    return re.sub(r"(^|\n)(Christopher|Daniel|Dan)( Rubio-Novack)?(\s*\n|\s*$)", r"\1Mark\4", s)
+
+
 def limpiar_config(c, actual):
     out = dict(actual)
     if not isinstance(c, dict):
@@ -140,6 +152,8 @@ def limpiar_config(c, actual):
     for k in TEXTOS:
         if isinstance(c.get(k), str) and c[k].strip():
             out[k] = c[k][:3000]
+    for k in TEXTOS:
+        out[k] = como_mark(out[k])
     pol = c.get("politica")
     if isinstance(pol, dict):
         d = min(21, max(8, int(_num(pol.get("desde"), 8))))
@@ -171,6 +185,11 @@ class Rayo(Servicio):
         self.ultimo = d.get("ultimo") or 0
         self.tarjetas = d.get("tarjetas") or {}
         self.cola = d.get("cola") or []
+        for t in self.tarjetas.values():  # lo que todavía no se manda también dice Mark
+            if isinstance(t, dict) and t.get("estado") in ("por aprobar", "aprobado"):
+                for k in ("sms", "emailCuerpo"):
+                    if t.get(k):
+                        t[k] = firma_mark(t[k])
         self.vigilar = d.get("vigilar") or {}
         self.silenciados = d.get("silenciados") or {}
         self.registro = d.get("registro") or []
