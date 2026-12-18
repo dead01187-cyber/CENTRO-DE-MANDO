@@ -375,3 +375,16 @@ body.n8n.moviendo .arbol .estacion, body.n8n.moviendo .etq-col {
   -webkit-backdrop-filter: none !important; backdrop-filter: none !important; background-color: rgba(38,38,42,.78); }
 body.n8n .arbol .estacion.dormido:not(.off) { opacity: .78; }
 body.n8n .arbol .estacion.dormido:not(.off) .chip { background: rgba(255,255,255,.10) !important; color: rgba(255,255,255,.75) !important; }
+
+/* v1.123.0: líneas entre robots en SVG (antes canvas de pantalla completa: ~75 MB en Retina) */
+#lazos { overflow: visible; }
+#lazos .lz { fill: none; stroke: rgba(255,255,255,.62); stroke-width: 2; }
+#lazos .lz.mando { stroke: rgba(255,255,255,.45); stroke-dasharray: 3 5; }
+#lazos .lz.on { stroke: #0a84ff; stroke-dasharray: 7 5; animation: lzCorre .36s linear infinite; }
+@keyframes lzCorre { to { stroke-dashoffset: -12; } }
+#lazos .lz-salida { fill: #9a9a9a; }
+#lazos .lz-flecha { fill: #7a7a7a; }
+#lazos .lz-flecha.on, #lazos .lz-dato { fill: #0a84ff; }
+/* v1.123.0: capas fijas solo mientras se mueve el mapa (al estar quieto no reservan memoria) */
+body.n8n .arbol, body.n8n .cajon { will-change: auto; }
+body.n8n.moviendo .arbol, body.n8n.arrastrando .arbol { will-change: transform; }

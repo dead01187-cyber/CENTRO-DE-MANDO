@@ -101,3 +101,30 @@ test("Mando ligero 2: Prope/Heri/Limpi/Radar duermen sin automático; tras 20 mi
     assert.deepEqual(amb.errores, []);
   } finally { await amb.cerrar(); }
 });
+
+// ---------- v1.123.0: líneas en SVG ----------
+test("Mando ligero 3: las líneas entre robots son SVG (sin canvas grande), se iluminan y llevan los datos", async () => {
+  const amb = await abrir({ storage: { rdConfig: { auto: false }, tiConfig: { auto: false } } });
+  try {
+    const m = await amb.pagina("mando.html"); await m.waitForTimeout(3000);
+    const r = await m.evaluate(() => ({ tag: document.getElementById("lazos").tagName.toLowerCase(), lineas: document.querySelectorAll("#lazos path.lz").length, flechas: document.querySelectorAll("#lazos .lz-flecha").length,
+      canvasGrandes: [...document.querySelectorAll("canvas")].filter((c) => c.width * c.height > 4).length }));
+    assert.equal(r.tag, "svg");
+    assert.ok(r.lineas >= 30, `líneas: ${r.lineas}`); assert.equal(r.flechas, r.lineas);
+    assert.equal(r.canvasGrandes, 0, "ya no hay lienzos de pantalla completa");
+    // un robot trabajando: su línea se pone azul y animada
+    // (en la misma vuelta: el Mando vuelve a leer el estado real de Zeta cada segundo)
+    assert.ok(await m.evaluate(() => { estado.zb = "trabajando"; dibujarLazosN8n(); return lazos.find((l) => l.a === "zb").elLinea.classList.contains("on"); }));
+    assert.ok(await m.evaluate(() => { estado.zb = "idle"; dibujarLazosN8n(); return !lazos.find((l) => l.a === "zb").elLinea.classList.contains("on"); }));
+    // un dato viaja de Zeta a Redi: aparece el puntito y al llegar se quita
+    await m.evaluate(() => disparar("zb", "rd", 2));
+    await m.waitForTimeout(250);
+    assert.ok(await m.evaluate(() => document.querySelectorAll("#lazos .lz-dato").length >= 1));
+    await m.waitForTimeout(4000);
+    assert.equal(await m.evaluate(() => document.querySelectorAll("#lazos .lz-dato").length), 0);
+    // al mover la cámara se vuelven a medir y siguen ahí
+    await m.click("#camara [data-c='menos']"); await m.waitForTimeout(600);
+    assert.ok(await m.evaluate(() => document.querySelectorAll("#lazos path.lz").length >= 30));
+    assert.deepEqual(amb.errores, []);
+  } finally { await amb.cerrar(); }
+});

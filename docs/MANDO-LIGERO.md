@@ -77,3 +77,33 @@ el lienzo seguía reservado a pantalla completa (en Retina, unos 20 MB). Ahora q
 - `mando.js` — `dormir()`, `revisarSueno()` cada 5 min y lienzo de estrellas de 1 px.
 - `mando.html` — Prope, Heri, Limpi y Radar con `data-src`.
 - Pruebas: `tests/dormidos.test.js` y `tests/e2e/mando-ligero.e2e.js`.
+
+---
+
+# Mando mucho más ligero (v1.123.0)
+
+**1. Las líneas entre robots ahora son SVG.** Antes se dibujaban en un lienzo (canvas) del tamaño de toda la
+pantalla. En una pantalla Retina eso reservaba unos 75 MB aunque las líneas casi no cambiaran. Ahora son
+dibujos vectoriales: se ven igual de nítidos (con cualquier zoom), la línea activa sigue azul y animada, y
+los puntitos de datos siguen viajando de un robot a otro.
+
+**2. Capas fijas solo cuando se mueve el mapa.** El mapa y el cajón le pedían a Chrome una capa de video
+propia todo el tiempo ("will-change"). Ahora el mapa la pide solo mientras lo arrastras o haces zoom, y el
+cajón ya no la reserva.
+
+## Cuánto ahorra (medido en un Chromium de prueba, pantalla Retina, mismo equipo)
+
+| Versión | Memoria de la extensión con el Mando abierto |
+|---|---|
+| 1.121 | ~413 MB |
+| 1.122 (robots dormidos + estrellas) | ~385 MB |
+| 1.123 (líneas SVG + capas) | ~284 MB |
+
+Unos **130 MB menos (−31 %)** que antes, sin quitar ninguna función. Si quieres ahorrar aún más, en
+**Fondo → Vidrio** pon el control en 0: quita el desenfoque de las tarjetas (en la prueba, unos 35 MB más).
+
+## Archivos
+- `mando.html` — `<svg id="lazos">` en lugar de `<canvas>`.
+- `mando.js` — `pintarSvg()` arma las líneas al medir; `dibujarLazosN8n()` solo marca la activa y mueve los puntitos.
+- `mando-vidrio.css` — estilos de las líneas SVG y `will-change` solo al mover.
+- Prueba: `tests/e2e/mando-ligero.e2e.js` ("Mando ligero 3").

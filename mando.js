@@ -390,7 +390,27 @@ function dibujarEstrellas(t) {
 // =====================================================================
 // Lazos entre robots y partículas de datos
 // =====================================================================
-const cL = $("lazos"), xL = cL.getContext("2d");
+// v1.123.0: las líneas se dibujan en SVG (vectores). El canvas de pantalla completa ocupaba ~75 MB en Retina;
+// el SVG se ve igual de nítido y casi no gasta memoria. xL queda como lienzo mínimo para el estilo viejo (sin uso).
+const cL = $("lazos"), xL = document.createElement("canvas").getContext("2d");
+const SVGNS = "http://www.w3.org/2000/svg";
+const svgEl = (tag, attrs) => { const e = document.createElementNS(SVGNS, tag); for (const [k, v] of Object.entries(attrs || {})) e.setAttribute(k, v); return e; };
+let capaPart = null; // grupo de los puntitos de datos
+function pintarSvg() {
+  cL.textContent = "";
+  for (const l of lazos) {
+    if (!l.n8n) continue;
+    const d = "M" + l.pts.map((q) => `${q.x.toFixed(1)} ${q.y.toFixed(1)}`).join(" L");
+    l.elLinea = cL.appendChild(svgEl("path", { d, class: "lz " + l.tipo }));
+    cL.appendChild(svgEl("circle", { cx: l.p0.x.toFixed(1), cy: l.p0.y.toFixed(1), r: 3.5, class: "lz-salida" }));
+    const q = punto(l, 0.97), ang = Math.atan2(l.p3.y - q.y, l.p3.x - q.x);
+    const pt = (a) => `${(l.p3.x - 8 * Math.cos(a)).toFixed(1)},${(l.p3.y - 8 * Math.sin(a)).toFixed(1)}`;
+    l.elFlecha = cL.appendChild(svgEl("polygon", { points: `${l.p3.x.toFixed(1)},${l.p3.y.toFixed(1)} ${pt(ang - .45)} ${pt(ang + .45)}`, class: "lz-flecha" }));
+    l.on = null;
+  }
+  capaPart = cL.appendChild(svgEl("g", { class: "lz-datos" }));
+  for (const p of particulas) p.el = null;
+}
 let centros = {}, cajas = {}, lazos = [], particulas = [];
 let sucio = true, estrellasLimpias = false; // ¿hay que redibujar las líneas?
 const ACENTO = "#0a84ff"; // azul del sistema de Apple para lo que está activo (antes coral de n8n)
@@ -403,9 +423,8 @@ function medir() {
   // si el lienzo baja con scroll (estilo n8n), el canvas cubre todo lo alto y las posiciones se miden desde arriba del contenido
   const esc = { left: r0.left, top: r0.top - E.scrollTop, width: r0.width, height: alto };
   // solo se vuelve a crear el lienzo si cambió de tamaño (crearlo en cada cuadro al mover la cámara trababa todo)
-  const W = Math.round(esc.width * d), H = Math.round(alto * d);
-  if (cL.width !== W || cL.height !== H) { cL.style.height = alto + "px"; cL.width = W; cL.height = H; }
-  xL.setTransform(d, 0, 0, d, 0, 0);
+  if (cL.style.height !== alto + "px") cL.style.height = alto + "px"; // SVG: sin pixeles que reservar
+  void d;
   sucio = true;
   for (const m of [...MODS, "crm", "gm", "tm", "ob"]) {
     const a = document.querySelector(`#e-${m} .aro`); if (!a) continue;
@@ -417,6 +436,7 @@ function medir() {
   lazos = [...TUBERIA.map(([a, b]) => armar(a, b, "tubo")), ...MANDO.map(([a, b]) => armar(a, b, "mando"))].filter(Boolean);
   { const ar = arbolEl(), cr = cL.getBoundingClientRect(); if (ar && !cL.style.transform) { const r = ar.getBoundingClientRect(); camBase = { s: cam.s, x: cam.x, y: cam.y, ox: r.left - cr.left - cam.x, oy: r.top - cr.top - cam.y }; } }
   for (const p of particulas) p.l = lazos.find((l) => l.a === p.l.a && l.b === p.l.b) || p.l;
+  pintarSvg();
 }
 function armar(a, b, tipo) {
   if (N8N()) return armarN8n(a, b, tipo);
@@ -515,36 +535,30 @@ function disparar(a, b, n = 1, grande = false) {
     particulas.push({ l, t: -i * 0.09, v: (grande ? .006 : .009) + Math.random() * .004, c: COLOR[a], r: grande ? 4.2 : 2.6 + Math.random() * 1.2 });
 }
 
-function dibujarLazosN8n(t) {
+function dibujarLazosN8n() {
+  // las líneas ya están en el SVG: solo se marca la que está activa (la animación de la raya es CSS)
   for (const l of lazos) {
-    if (!l.n8n) continue;
+    if (!l.n8n || !l.elLinea) continue;
     const activo = estado[l.a] === "trabajando" || estado[l.a] === "pensando";
-    xL.strokeStyle = activo ? ACENTO : l.tipo === "mando" ? "rgba(255,255,255,.45)" : "rgba(255,255,255,.62)"; // blancas translúcidas sobre el fondo de colores
-    xL.lineWidth = 2; xL.globalAlpha = 1;
-    xL.setLineDash(activo ? [7, 5] : l.tipo === "mando" ? [3, 5] : []); xL.lineDashOffset = activo ? -t / 30 : 0;
-    xL.beginPath(); xL.moveTo(l.pts[0].x, l.pts[0].y); for (const q of l.pts.slice(1)) xL.lineTo(q.x, q.y); xL.stroke();
-    xL.setLineDash([]);
-    // punto de salida (como el "handle" de n8n) y flecha de entrada
-    xL.fillStyle = "#9a9a9a"; xL.beginPath(); xL.arc(l.p0.x, l.p0.y, 3.5, 0, 6.28); xL.fill();
-    const q = punto(l, 0.97), ang = Math.atan2(l.p3.y - q.y, l.p3.x - q.x);
-    xL.fillStyle = activo ? ACENTO : "#7a7a7a";
-    xL.beginPath(); xL.moveTo(l.p3.x, l.p3.y);
-    xL.lineTo(l.p3.x - 8 * Math.cos(ang - .45), l.p3.y - 8 * Math.sin(ang - .45));
-    xL.lineTo(l.p3.x - 8 * Math.cos(ang + .45), l.p3.y - 8 * Math.sin(ang + .45)); xL.closePath(); xL.fill();
+    if (l.on !== activo) { l.on = activo; l.elLinea.classList.toggle("on", activo); l.elFlecha.classList.toggle("on", activo); }
   }
-  // datos que pasan: puntitos naranjas, sin brillo
-  particulas = particulas.filter((p) => p.t < 1);
+  // datos que pasan: puntitos azules
   for (const p of particulas) {
-    p.t += p.v; if (p.t < 0) continue;
+    p.t += p.v;
+    if (p.t < 0) continue;
+    if (p.t >= 1) { if (p.el) p.el.remove(); p.el = null; continue; }
     const q = punto(p.l, p.t);
-    xL.globalAlpha = 1; xL.fillStyle = ACENTO; xL.beginPath(); xL.arc(q.x, q.y, 3.2, 0, 6.28); xL.fill();
+    if (!p.el && capaPart) p.el = capaPart.appendChild(svgEl("circle", { r: 3.2, class: "lz-dato" }));
+    if (p.el) { p.el.setAttribute("cx", q.x.toFixed(1)); p.el.setAttribute("cy", q.y.toFixed(1)); }
     if (p.t >= 1 - p.v) llegada(p.l.b);
   }
+  for (const p of particulas) if (p.t >= 1 && p.el) { p.el.remove(); p.el = null; }
+  particulas = particulas.filter((p) => p.t < 1);
 }
 function dibujarLazos(t) {
   const esc = $("escena");
-  xL.clearRect(0, 0, esc.clientWidth, Math.max(esc.clientHeight, esc.scrollHeight));
   if (N8N()) { if (lazos.length && !lazos[0].n8n) medir(); dibujarLazosN8n(t); return; }
+  xL.clearRect(0, 0, esc.clientWidth, Math.max(esc.clientHeight, esc.scrollHeight));
   if (lazos.length && lazos[0].n8n) medir();
   for (const l of lazos) {
     const activo = estado[l.a] === "trabajando" || estado[l.a] === "pensando";
