@@ -61,3 +61,43 @@ test("Mando ligero: un robot con su modo automático prendido despierta al abrir
     assert.deepEqual(amb.errores, []);
   } finally { await amb.cerrar(); }
 });
+
+// ---------- v1.122.0: todavía menos RAM ----------
+test("Mando ligero 2: Prope/Heri/Limpi/Radar duermen sin automático; tras 20 min sin trabajo vuelven a dormir y despiertan al abrirlos", async () => {
+  const amb = await abrir({ storage: { rdConfig: { auto: false }, tiConfig: { auto: false }, radarCfg: { auto: true } } });
+  try {
+    const m = await amb.pagina("mando.html"); await m.waitForTimeout(2500);
+    for (const id of ["pr", "hr", "li"]) assert.equal(await cargado(m, id), false, `${id} debería dormir`);
+    assert.ok(await esperaCargado(m, "ra"), "Radar con automático prendido despierta");
+    // el lienzo de estrellas (que no se dibuja) ya no ocupa memoria
+    assert.ok(await m.evaluate(() => document.getElementById("estrellas").width <= 1));
+
+    // Prope deja casos para Heri → Heri despierta
+    await m.evaluate(() => chrome.storage.local.set({ prPideHeri: Date.now() }));
+    assert.ok(await esperaCargado(m, "hr"));
+
+    // Abrir Texi lo despierta; se cierra el cajón
+    await m.click("#e-tx"); assert.ok(await esperaCargado(m, "tx"));
+    await m.waitForTimeout(2500);
+    await m.evaluate(() => document.getElementById("cajonCerrar").click());
+    // 10 min después todavía no duerme; 30 min después, sí (Radar no: tiene su automático)
+    const ahora = await m.evaluate(() => Date.now());
+    await amb.ctx.clock.setFixedTime(new Date(ahora + 10 * 60e3));
+    await m.evaluate(() => revisarSueno());
+    assert.ok(await cargado(m, "tx"), "a los 10 min sigue despierto");
+    await amb.ctx.clock.setFixedTime(new Date(ahora + 30 * 60e3));
+    await m.evaluate(() => revisarSueno());
+    assert.equal(await cargado(m, "tx"), false, "a los 30 min sin trabajo vuelve a dormir");
+    assert.equal(await cargado(m, "hr"), false);
+    assert.ok(await cargado(m, "ra"), "Radar (automático) no duerme");
+    await m.waitForTimeout(1500);
+    assert.equal((await m.textContent("#e-tx .chip")).trim(), "Dormido");
+
+    // y despierta otra vez al abrirlo, con su página funcionando
+    await m.click("#e-tx"); assert.ok(await esperaCargado(m, "tx"));
+    await m.waitForTimeout(1500);
+    assert.notEqual((await m.textContent("#e-tx .chip")).trim(), "Dormido");
+    assert.ok(await m.evaluate(() => !!document.getElementById("f-tx").contentDocument.querySelector(".rb")));
+    assert.deepEqual(amb.errores, []);
+  } finally { await amb.cerrar(); }
+});

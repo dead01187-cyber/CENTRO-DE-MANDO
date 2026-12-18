@@ -37,9 +37,11 @@ const svWin = () => { try { return frame("sv").contentWindow; } catch (e) { retu
 
 // ---------- Robots dormidos (v1.107.0): menos RAM ----------
 // Los robots que casi siempre están quietos no se cargan al abrir el Mando; despiertan al abrirlos, con una tarea
-// del bus o cuando les llega trabajo por storage (reglas en dormidos.js). Una vez despiertos se quedan así.
-const cargando = {};
+// del bus o cuando les llega trabajo por storage (reglas en dormidos.js).
+// v1.122.0: después de 20 min sin hacer nada vuelven a dormirse (dormir()), y despiertan igual que antes cuando hacen falta.
+const cargando = {}, avisado = {};
 function despertar(m) {
+  avisado[m] = Date.now(); // algo lo necesita: cuenta como actividad aunque ya esté despierto
   const f = frame(m); if (!f) return Promise.resolve(false);
   if (!f.dataset.src || f.getAttribute("src")) return cargando[m] || Promise.resolve(true);
   if (cargando[m]) return cargando[m];
@@ -52,6 +54,28 @@ function despertar(m) {
 }
 const despertarVarios = (lista) => Promise.all([...new Set(lista)].flatMap((m) => (window.DORMIDOS ? DORMIDOS.grupoDe(m) : [m])).map(despertar));
 window.despertarRobot = (m) => despertarVarios([m]); // Capi lo usa antes de leer o picar una página
+// Volver a dormir: se cambia el marco por uno igual sin página (así Chrome suelta toda su memoria)
+function dormir(m) {
+  const f = frame(m), src = f && f.getAttribute("src");
+  if (!src || /^apagado\.html/.test(src)) return false;
+  if (!f.dataset.src) f.dataset.src = src;
+  const n = f.cloneNode(false); n.removeAttribute("src");
+  f.replaceWith(n);
+  delete cargando[m];
+  const e = $("e-" + m); if (e) e.classList.add("dormido");
+  return true;
+}
+async function revisarSueno() {
+  if (!window.DORMIDOS) return;
+  const cargados = DORMIDOS.DORMIBLES.filter((m) => { const f = frame(m), s = f && f.getAttribute("src"); return s && !/^apagado\.html/.test(s); });
+  if (!cargados.length) return;
+  const st = await chrome.storage.local.get(DORMIDOS.LLAVES_INICIO);
+  const quien = DORMIDOS.paraDormir({ cargados, st, avisado, abierto: document.body.classList.contains("con-cajon") ? enCajon : null });
+  const dormidos = quien.filter(dormir);
+  if (dormidos.length) console.info("Mando: vuelven a dormir (20 min sin trabajo):", dormidos.join(", "));
+}
+window.revisarSueno = revisarSueno; // pruebas
+setInterval(() => revisarSueno().catch(() => {}), 5 * 60e3);
 for (const f of document.querySelectorAll(".marcos iframe[data-src]")) { const e = $(f.id.replace(/^f-/, "e-")); if (e) e.classList.add("dormido"); }
 if (window.DORMIDOS) {
   chrome.storage.local.get(DORMIDOS.LLAVES_INICIO).then((st) => despertarVarios(DORMIDOS.alIniciar(st)));
@@ -335,6 +359,8 @@ $("volSonido").onchange = () => sonar("sms"); // para oír el volumen nuevo
 const cE = $("estrellas"), xE = cE.getContext("2d");
 let estrellas = [], fugaz = null;
 function tamEstrellas() {
+  // v1.122.0: con el lienzo estilo n8n las estrellas no se dibujan: el canvas queda de 1 px (en Retina ocupaba ~20 MB)
+  if (N8N()) { cE.width = cE.height = 1; estrellas = []; return; }
   const d = devicePixelRatio || 1;
   cE.width = innerWidth * d; cE.height = innerHeight * d; cE.style.width = innerWidth + "px"; cE.style.height = innerHeight + "px";
   xE.setTransform(d, 0, 0, d, 0, 0);

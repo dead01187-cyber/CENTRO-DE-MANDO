@@ -47,3 +47,33 @@ borroso) y el texto usa suavizado fino para pantallas Retina.
 - Prueba de punta a punta: `tests/e2e/mando-ligero.e2e.js`.
 
 El panel lateral no cambió: ahí siguen cargando todos como antes.
+
+---
+
+# Centro de Mando todavía más ligero (v1.122.0)
+
+**1. Más robots duermen al abrir.** Prope, Heri, Limpi y Radar ahora también empiezan dormidos, **salvo que
+tengan prendido su "Buscar solo" / automático** (entonces despiertan al abrir el Mando, como antes).
+Heri despierta solo cuando Prope le deja casos (`prPideHeri`).
+
+**2. Vuelven a dormirse.** Antes, un robot que despertaba se quedaba cargado hasta cerrar el Mando. Ahora,
+cada 5 minutos el Mando revisa y vuelve a dormir a los que llevan **20 minutos sin hacer nada**. No duerme
+ninguno que:
+- esté trabajando, pensando, en pausa o pidiendo ayuda (o haya cambiado de estado hace menos de 20 min);
+- tenga una tarea viva en el bus (pendiente, esperando tu OK o corriendo);
+- esté abierto en el cajón;
+- tenga su automático prendido;
+- haya sido despertado hace menos de 20 min (por ti, por Capi, por una tarea o porque le llegó trabajo).
+
+Las líneas (Chequi → Veri → Owny → Lofti → Wibi y la de HECM) duermen juntas, y solo si **toda** la línea
+está quieta. Un robot dormido despierta igual que siempre: al abrirlo, cuando Capi lo necesita, con una
+tarea o cuando le llega trabajo. Los que nunca duermen siguen igual.
+
+**3. El lienzo de estrellas ya no ocupa memoria.** Con el lienzo estilo n8n las estrellas no se dibujan, pero
+el lienzo seguía reservado a pantalla completa (en Retina, unos 20 MB). Ahora queda de 1 píxel.
+
+## Archivos
+- `dormidos.js` — `CONDICIONALES` (Prope, Heri, Limpi, Radar), `conAuto()`, `paraDormir()` y la regla de `prPideHeri`.
+- `mando.js` — `dormir()`, `revisarSueno()` cada 5 min y lienzo de estrellas de 1 px.
+- `mando.html` — Prope, Heri, Limpi y Radar con `data-src`.
+- Pruebas: `tests/dormidos.test.js` y `tests/e2e/mando-ligero.e2e.js`.

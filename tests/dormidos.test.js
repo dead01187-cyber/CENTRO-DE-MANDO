@@ -5,7 +5,7 @@ const D = require("../dormidos.js");
 const orden = (a) => [...a].sort();
 
 test("Capi, Zeta, Rayo, Cemi y los que corren solos nunca duermen", () => {
-  for (const m of ["sv", "zb", "ry", "cm", "ac", "bv2", "ow2", "pw", "cp", "hr", "pr", "rs", "rc", "li", "ra", "al", "qa", "nv", "sp", "tb"]) assert.ok(!D.DORMIBLES.includes(m), m);
+  for (const m of ["sv", "zb", "ry", "cm", "ac", "bv2", "ow2", "pw", "cp", "rs", "rc", "al", "qa", "nv", "sp", "tb"]) assert.ok(!D.DORMIBLES.includes(m), m);
 });
 
 test("llegan leads de zBuyer → despiertan Redi y Timi", () => {
@@ -38,4 +38,32 @@ test("al abrir el Mando: despierta a los que quedaron trabajando, a los automát
   };
   assert.deepEqual(orden(D.alIniciar(st, ahora)), ["an", "ti", "tx"]);
   assert.deepEqual(D.alIniciar({}, ahora), []);
+});
+
+// ---------- v1.122.0 ----------
+test("Prope, Heri, Limpi y Radar duermen salvo con su automático prendido", () => {
+  for (const m of ["pr", "hr", "li", "ra"]) assert.ok(D.DORMIBLES.includes(m), m);
+  assert.deepEqual(D.alIniciar({}), []);
+  assert.deepEqual(orden(D.alIniciar({ prConfig: { auto: true }, hrConfig: { auto: false }, liConfig: { auto: true }, radarCfg: { auto: true } })), ["li", "pr", "ra"]);
+  assert.deepEqual(D.porLlaves(["prPideHeri"]), ["hr"], "Prope le deja casos a Heri: despierta");
+});
+
+test("vuelve a dormir tras 20 min sin hacer nada; si trabaja, tiene tarea, está abierto o es automático, no", () => {
+  const AHORA = 10 * 3600e3, viejo = AHORA - 30 * 60e3, reciente = AHORA - 5 * 60e3;
+  const base = { cargados: ["tx", "pr", "va"], ahora: AHORA, avisado: { tx: viejo, pr: viejo, va: viejo } };
+  assert.deepEqual(orden(D.paraDormir({ ...base, st: {} })), ["pr", "tx", "va"]);
+  assert.deepEqual(D.paraDormir({ ...base, st: {}, avisado: { tx: reciente, pr: viejo, va: viejo } }).includes("tx"), false, "lo despertaron hace poco");
+  assert.ok(!D.paraDormir({ ...base, st: { rbEstado_tx: { estado: "trabajando", t: viejo } } }).includes("tx"), "trabajando");
+  assert.ok(!D.paraDormir({ ...base, st: { rbEstado_tx: { estado: "idle", t: reciente } } }).includes("tx"), "cambió de estado hace poco");
+  assert.ok(!D.paraDormir({ ...base, st: { tareas: { a: { robot: "va", estado: "aprobacion" } } } }).includes("va"), "tarea esperando OK");
+  assert.ok(!D.paraDormir({ ...base, st: {}, abierto: "pr" }).includes("pr"), "abierto en el cajón");
+  assert.ok(!D.paraDormir({ ...base, st: { prConfig: { auto: true } } }).includes("pr"), "automático");
+  assert.ok(!D.paraDormir({ ...base, cargados: ["sv", "ry"], st: {} }).length, "los que nunca duermen no se tocan");
+});
+
+test("una línea duerme junta: si uno de la línea trabaja, nadie de la línea duerme", () => {
+  const AHORA = 10 * 3600e3, viejo = AHORA - 30 * 60e3;
+  const cargados = [...D.GRUPOS.geo], avisado = Object.fromEntries(cargados.map((m) => [m, viejo]));
+  assert.deepEqual(orden(D.paraDormir({ cargados, avisado, ahora: AHORA, st: {} })), orden(D.GRUPOS.geo));
+  assert.deepEqual(D.paraDormir({ cargados, avisado, ahora: AHORA, st: { rbEstado_ow: { estado: "trabajando", t: viejo } } }), []);
 });
