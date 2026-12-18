@@ -31,10 +31,10 @@ const VIGILAR_MS = 30 * 60e3;
 
 const DEF = {
   activo: true, modo: "ok", cuenta: "txKey", fuentes: "zBuyer", sms: true, email: true, marki: true,
-  smsSeller: "Hi {nombre}, this is Mark with Rubio Real Estate. I saw your request about your home in {ciudad}. When's a good time for a quick call about its value? Reply STOP to opt out.",
-  smsBuyer: "Hi {nombre}, this is Mark with Rubio Real Estate. I saw you're looking for a home in {ciudad}. What are you looking for? I can send you the best options. Reply STOP to opt out.",
+  smsSeller: "Hi {nombre}, this is Mark with The Irvine Realtors. I saw your request about your home in {ciudad}. When's a good time for a quick call about its value? Reply STOP to opt out.",
+  smsBuyer: "Hi {nombre}, this is Mark with The Irvine Realtors. I saw you're looking for a home in {ciudad}. What are you looking for? I can send you the best options. Reply STOP to opt out.",
   emailAsunto: "Your home in {ciudad}",
-  emailCuerpo: "Hi {nombre},\n\nThanks for reaching out about your home in {ciudad}. I'm Mark with Rubio Real Estate. I'd be glad to prepare a free, no-obligation estimate of what your home could sell for in today's market and walk you through your options.\n\nWhat's a good time for a quick call?\n\nBest,\nMark\nRubio Real Estate",
+  emailCuerpo: "Hi {nombre},\n\nThanks for reaching out about your home in {ciudad}. I'm Mark with The Irvine Realtors. I'd be glad to prepare a free, no-obligation estimate of what your home could sell for in today's market and walk you through your options.\n\nWhat's a good time for a quick call?\n\nBest,\nMark\nThe Irvine Realtors",
 };
 let cfg = { ...DEF }, tarjetas = {}, ocupado = false, timer = null;
 let donde = "extension", timerPuente = null; // Fase C: dónde corre Rayo
@@ -56,11 +56,12 @@ async function api(path, opts = {}) {
 }
 
 // ---------- Configuración ----------
-// v1.120.0: Rayo siempre se presenta como Mark. En las plantillas no hay nombre del lead ({nombre}), así que se cambia todo;
+// v1.120.0: Rayo siempre se presenta como Mark (y desde v1.121.0, de The Irvine Realtors). En las plantillas no hay nombre del lead ({nombre}), así que se cambia todo;
 // en un texto ya armado solo donde se presenta ("this is Dan", "I'm Dan") o firma ("Best,\nDan").
 const TEXTOS_MARK = ["smsSeller", "smsBuyer", "emailAsunto", "emailCuerpo"];
-const comoMark = (s) => String(s || "").replace(/\b(Christopher|Daniel|Dan) Rubio-Novack\b/g, "Mark").replace(/\b(Christopher|Daniel|Dan)\b/g, "Mark");
-const firmaMark = (s) => String(s || "").replace(/\b(this is|I'm|I am|it's|It's) (Christopher|Daniel|Dan)( Rubio-Novack)?\b/g, "$1 Mark").replace(/(^|\n)(Christopher|Daniel|Dan)( Rubio-Novack)?(\s*\n|\s*$)/g, "$1Mark$4");
+const IRVINE = (s) => String(s || "").replace(/\bRubio Real Estate\b/gi, "The Irvine Realtors"); // v1.121.0: la marca es The Irvine Realtors
+const comoMark = (s) => IRVINE(s).replace(/\b(Christopher|Daniel|Dan) Rubio-Novack\b/g, "Mark").replace(/\b(Christopher|Daniel|Dan)\b/g, "Mark");
+const firmaMark = (s) => IRVINE(s).replace(/\b(this is|I'm|I am|it's|It's) (Christopher|Daniel|Dan)( Rubio-Novack)?\b/g, "$1 Mark").replace(/(^|\n)(Christopher|Daniel|Dan)( Rubio-Novack)?(\s*\n|\s*$)/g, "$1Mark$4");
 const CAMPOS = ["modo", "cuenta", "fuentes", "smsSeller", "smsBuyer", "emailAsunto", "emailCuerpo"];
 const CHECKS = ["activo", "sms", "email", "marki"];
 async function cargar() {

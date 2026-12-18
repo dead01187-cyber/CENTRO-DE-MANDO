@@ -188,14 +188,15 @@ class SiempreMark(unittest.TestCase):
     def test_plantillas_guardadas_con_dan(self):
         c = limpiar_config({"smsSeller": "Hi {nombre}, this is Dan with Rubio Real Estate.", "smsBuyer": "Hi {nombre}, this is Daniel Rubio-Novack.",
                             "emailAsunto": "Dan from Rubio Real Estate", "emailCuerpo": "Hi {nombre},\n\nI'm Daniel with Rubio.\n\nBest,\nDan\nRubio Real Estate"}, DEF)
-        self.assertEqual(c["smsSeller"], "Hi {nombre}, this is Mark with Rubio Real Estate.")
+        self.assertEqual(c["smsSeller"], "Hi {nombre}, this is Mark with The Irvine Realtors.")
         self.assertEqual(c["smsBuyer"], "Hi {nombre}, this is Mark.")
-        self.assertEqual(c["emailAsunto"], "Mark from Rubio Real Estate")
+        self.assertEqual(c["emailAsunto"], "Mark from The Irvine Realtors")
         self.assertNotIn("Dan", c["emailCuerpo"])
-        self.assertIn("Best,\nMark\nRubio", c["emailCuerpo"])
+        self.assertIn("Best,\nMark\nThe Irvine Realtors", c["emailCuerpo"])
+        self.assertNotIn("Rubio Real Estate", c["emailCuerpo"])
 
     def test_texto_armado_no_toca_el_nombre_del_lead(self):
-        self.assertEqual(firma_mark("Hi Dan, this is Dan with Rubio Real Estate."), "Hi Dan, this is Mark with Rubio Real Estate.")
+        self.assertEqual(firma_mark("Hi Dan, this is Dan with Rubio Real Estate."), "Hi Dan, this is Mark with The Irvine Realtors.")
         self.assertEqual(firma_mark("Hi Daniel,\n\nI'm Daniel.\n\nBest,\nDaniel\nRubio"), "Hi Daniel,\n\nI'm Mark.\n\nBest,\nMark\nRubio")
 
 

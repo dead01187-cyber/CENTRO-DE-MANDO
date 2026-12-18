@@ -37,10 +37,10 @@ MAX_TARJETAS = 500
 OPTOUT = re.compile(r"unsubscrib|do not (text|call)|opt.?out|dnc", re.I)
 DEF = {
     "modo": "ok", "cuenta": "txKey", "fuentes": "zBuyer", "sms": True, "email": True, "marki": True,
-    "smsSeller": "Hi {nombre}, this is Mark with Rubio Real Estate. I saw your request about your home in {ciudad}. When's a good time for a quick call about its value? Reply STOP to opt out.",
-    "smsBuyer": "Hi {nombre}, this is Mark with Rubio Real Estate. I saw you're looking for a home in {ciudad}. What are you looking for? I can send you the best options. Reply STOP to opt out.",
+    "smsSeller": "Hi {nombre}, this is Mark with The Irvine Realtors. I saw your request about your home in {ciudad}. When's a good time for a quick call about its value? Reply STOP to opt out.",
+    "smsBuyer": "Hi {nombre}, this is Mark with The Irvine Realtors. I saw you're looking for a home in {ciudad}. What are you looking for? I can send you the best options. Reply STOP to opt out.",
     "emailAsunto": "Your home in {ciudad}",
-    "emailCuerpo": "Hi {nombre},\n\nThanks for reaching out about your home in {ciudad}. I'm Mark with Rubio Real Estate.\n\nWhat's a good time for a quick call?\n\nBest,\nMark\nRubio Real Estate",
+    "emailCuerpo": "Hi {nombre},\n\nThanks for reaching out about your home in {ciudad}. I'm Mark with The Irvine Realtors.\n\nWhat's a good time for a quick call?\n\nBest,\nMark\nThe Irvine Realtors",
     "politica": {"desde": 8, "hasta": 21},
 }
 TEXTOS = ("smsSeller", "smsBuyer", "emailAsunto", "emailCuerpo")
@@ -126,13 +126,17 @@ def rellenar(txt, t):
 
 # v1.120.0: Rayo siempre se presenta como Mark (antes Christopher o Dan/Daniel), en el SMS y en el correo.
 # En las plantillas no hay nombre del lead ({nombre}): se cambia todo. En un texto ya armado, solo donde se presenta o firma.
+def irvine(s):  # v1.121.0: la marca es The Irvine Realtors (antes Rubio Real Estate)
+    return re.sub(r"\bRubio Real Estate\b", "The Irvine Realtors", str(s or ""), flags=re.I)
+
+
 def como_mark(s):
-    s = re.sub(r"\b(Christopher|Daniel|Dan) Rubio-Novack\b", "Mark", str(s or ""))
+    s = re.sub(r"\b(Christopher|Daniel|Dan) Rubio-Novack\b", "Mark", irvine(s))
     return re.sub(r"\b(Christopher|Daniel|Dan)\b", "Mark", s)
 
 
 def firma_mark(s):
-    s = re.sub(r"\b(this is|I'm|I am|it's|It's) (Christopher|Daniel|Dan)( Rubio-Novack)?\b", r"\1 Mark", str(s or ""))
+    s = re.sub(r"\b(this is|I'm|I am|it's|It's) (Christopher|Daniel|Dan)( Rubio-Novack)?\b", r"\1 Mark", irvine(s))
     return re.sub(r"(^|\n)(Christopher|Daniel|Dan)( Rubio-Novack)?(\s*\n|\s*$)", r"\1Mark\4", s)
 
 
